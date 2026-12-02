@@ -17,6 +17,11 @@ import {
   macroBriefForAnalysis,
   type MacroSnapshot,
 } from "./macro";
+import {
+  getKalshiOpenContracts,
+  matchKalshiBenchmarks,
+  type NormalizedKalshiContract,
+} from "./kalshi";
 import { getIssue } from "./db/queries";
 import type {
   DailyIssue,
@@ -37,16 +42,20 @@ export class PipelineError extends Error {}
  * keeps yesterday's edition rather than fabricating or shipping a broken one.
  */
 export async function generateIssue(date: string): Promise<DailyIssue> {
-  // 0. External macro context (snapshot + calendar) — kicked off first so it
-  //    runs in parallel with market fetch + analyses. Strictly best-effort:
-  //    any failure degrades to null/[] and must never block publishing.
-  const macroPromise = Promise.all([
+  // 0. External macro context (snapshot + calendar + Kalshi cross-venue) —
+  //    kicked off first so it runs in parallel with market fetch + analyses.
+  //    Strictly best-effort: any failure degrades to null/[] and must never block publishing.
+  const externalPromise = Promise.all([
     getMacroSnapshot().catch((err): MacroSnapshot | null => {
       console.warn("[pipeline] macro snapshot failed (section degrades):", err);
       return null;
     }),
     getMacroCalendar().catch((err): MacroCalendarItem[] => {
       console.warn("[pipeline] macro calendar failed (section degrades):", err);
+      return [];
+    }),
+    getKalshiOpenContracts().catch((err): NormalizedKalshiContract[] => {
+      console.warn("[pipeline] kalshi feed failed (cross-venue degrades):", err);
       return [];
     }),
   ]);
@@ -59,15 +68,17 @@ export async function generateIssue(date: string): Promise<DailyIssue> {
     );
   }
 
-  // 1b. Macro data is needed BEFORE the per-market analyses (they get a
-  //     compact macro context to anchor "why today"). It has been fetching in
-  //     parallel with the market pull, so this await is usually near-instant.
-  const [snapshot, calendar] = await macroPromise;
-  const macroFacts = macroFactsForPrompt(snapshot, calendar);
+  // 1b. Macro & cross-venue data are needed BEFORE the per-market analyses (they
+  //     get compact macro context + matched Kalshi benchmark to anchor "why today").
+  const [snapshot, calendar, kalshiContracts] = await externalPromise;
+  const { bySlug: kalshiBySlug, pairs: crossVenuePairs } = matchKalshiBenchmarks(
+    raw,
+    kalshiContracts
+  );
   const macroCtx = macroBriefForAnalysis(snapshot, calendar);
 
   // Both RawCuratedMarket and DailyMarket satisfy this structural shape.
-  const toAnalyzeInput = (m: AnalyzeInput): AnalyzeInput => ({
+  const toAnalyzeInput = (m: AnalyzeInput & { slug?: string }): AnalyzeInput => ({
     title: m.title,
     category: m.category,
     volume: m.volume,
@@ -80,9 +91,10 @@ export async function generateIssue(date: string): Promise<DailyIssue> {
     surge: m.surge,
     isNew: m.isNew,
     outcomes: m.outcomes,
+    kalshiRef: m.slug ? kalshiBySlug.get(m.slug) ?? null : m.kalshiRef ?? null,
   });
 
-  // 2. Real per-market analysis (bounded concurrency, with macro context).
+  // 2. Real per-market analysis (bounded concurrency, with macro + cross-venue context).
   const { analyses, usage: analyzeUsage } = await analyzeAll(
     raw.map(toAnalyzeInput),
     4,
@@ -95,6 +107,7 @@ export async function generateIssue(date: string): Promise<DailyIssue> {
   raw.forEach((m, i) => {
     const analysis = analyses[i];
     if (!analysis) return;
+    const kalshiRef = kalshiBySlug.get(m.slug) ?? null;
     kept.push({
       rank: 0, // re-ranked below, preserving order
       marketId: m.marketId,
@@ -116,7 +129,7 @@ export async function generateIssue(date: string): Promise<DailyIssue> {
       heatScore: m.heatScore,
       badges: m.badges,
       outcomes: m.outcomes,
-      analysis,
+      analysis: kalshiRef ? { ...analysis, kalshiRef } : analysis,
     });
   });
 
@@ -142,6 +155,10 @@ export async function generateIssue(date: string): Promise<DailyIssue> {
     kept.unshift(promoted);
   }
   kept.forEach((m, i) => (m.rank = i + 1));
+
+  const keptSlugs = new Set(kept.map((m) => m.slug));
+  const keptCrossVenue = crossVenuePairs.filter((p) => keptSlugs.has(p.polySlug));
+  const macroFacts = macroFactsForPrompt(snapshot, calendar, keptCrossVenue);
 
   // 3. Cross-market editorial over the kept set (WITH per-market analyses and
   //    the real external snapshot): 论点线 + 主线 + 资金信号 + 资产联动 + 宏观视角.
@@ -187,8 +204,15 @@ export async function generateIssue(date: string): Promise<DailyIssue> {
   const divergence = snapshot ? brief.macroDivergence : "";
   const watch = calendar.length ? brief.macroWatch : "";
   const macro =
-    chips.length || calendar.length
-      ? { chips, calendar, view, divergence, watch }
+    chips.length || calendar.length || keptCrossVenue.length
+      ? {
+          chips,
+          calendar,
+          view,
+          divergence,
+          watch,
+          ...(keptCrossVenue.length > 0 ? { crossVenue: keptCrossVenue } : {}),
+        }
       : null;
 
   return {

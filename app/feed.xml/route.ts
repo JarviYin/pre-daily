@@ -16,7 +16,7 @@ function esc(s: string): string {
 }
 
 export async function GET() {
-  let heads: { date: string; summary: string }[] = [];
+  let heads: Awaited<ReturnType<typeof listIssueHeads>> = [];
   try {
     heads = await listIssueHeads();
   } catch {
@@ -30,7 +30,8 @@ export async function GET() {
   const items = recent
     .map((h) => {
       const url = `${SITE}/daily/${h.date}`;
-      const title = `${formatCnDate(h.date)} 预测市场中文早报：今日异动`;
+      const headline = h.thesis ? h.thesis : "今日异动";
+      const title = `${formatCnDate(h.date)} 预测市场中文早报：${headline}`;
       const pub = new Date(`${h.date}T00:00:00Z`).toUTCString();
       return [
         "    <item>",

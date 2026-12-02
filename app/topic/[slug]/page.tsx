@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getSeoTopic, getTopicMarketRows } from "@/lib/db/seo-queries";
+import { getMarketHistoriesBySlugs } from "@/lib/db/market-queries";
 import { formatCnDate } from "@/lib/date";
 import { formatPct, formatMove } from "@/lib/format";
 import { CategoryChip } from "@/components/CategoryChip";
-
-// 主题聚合页：SEO 长尾词落地页。ISR 5 分钟 + cron 每日 push-revalidate。
+import { SiteNav } from "@/components/SiteNav";
+import { InlineSparkline } from "@/components/Sparkline";
 
 export const revalidate = 300;
 export const dynamicParams = true;
@@ -35,7 +36,10 @@ export default async function TopicPage({ params }: Params) {
   const topic = await getSeoTopic(slug).catch(() => null);
   if (!topic) notFound();
 
-  const markets = await getTopicMarketRows(topic.marketSlugs).catch(() => []);
+  const [markets, histories] = await Promise.all([
+    getTopicMarketRows(topic.marketSlugs).catch(() => []),
+    getMarketHistoriesBySlugs(topic.marketSlugs).catch(() => new Map()),
+  ]);
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 pb-16 sm:px-6">
@@ -45,6 +49,7 @@ export default async function TopicPage({ params }: Params) {
             PREDICTION<span className="text-bull"> · </span>DAILY
           </h2>
         </Link>
+        <SiteNav active="topic" />
         <h1 className="mt-6 text-center text-[22px] font-bold leading-snug text-fg sm:text-[26px]">
           {topic.h1}
         </h1>
@@ -70,47 +75,65 @@ export default async function TopicPage({ params }: Params) {
           <ul className="mt-3 flex flex-col gap-3">
             {markets.map((m) => {
               const move = formatMove(m.move24h);
+              const pts = histories.get(m.slug);
               return (
                 <li
                   key={m.slug}
                   className="rounded-xl border border-line bg-surface p-4 sm:p-5"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <CategoryChip category={m.category} />
-                    <Link
-                      href={`/daily/${m.issueDate}`}
-                      className="tnum text-[12px] text-faint transition-colors hover:text-bull"
-                    >
-                      {formatCnDate(m.issueDate)} 刊
-                    </Link>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <CategoryChip category={m.category} />
+                      <Link
+                        href={`/daily/${m.issueDate}`}
+                        className="tnum text-[12px] text-faint transition-colors hover:text-bull"
+                      >
+                        {formatCnDate(m.issueDate)} 刊
+                      </Link>
+                    </div>
+                    <InlineSparkline
+                      slug={m.slug}
+                      points={pts?.map((h: { date: string; leadProb: number }) => ({
+                        date: h.date,
+                        prob: h.leadProb,
+                      }))}
+                    />
                   </div>
                   <h4 className="mt-2 text-[15px] font-semibold leading-snug text-fg">
+                    <Link
+                      href={`/market/${m.slug}`}
+                      className="transition-colors hover:text-bull"
+                    >
+                      {m.title}
+                    </Link>
+                  </h4>
+                  <div className="tnum mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-faint">
+                    <div className="flex items-baseline gap-3">
+                      {m.leadProb != null && (
+                        <span className="text-base font-semibold text-bull">
+                          领先项 {formatPct(m.leadProb)}
+                        </span>
+                      )}
+                      <span
+                        className={
+                          move.dir === "up"
+                            ? "text-bull"
+                            : move.dir === "down"
+                              ? "text-bear"
+                              : ""
+                        }
+                      >
+                        {move.text}
+                      </span>
+                    </div>
                     <a
                       href={m.sourceUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="transition-colors hover:text-bull"
+                      className="text-muted transition-colors hover:text-bull"
                     >
-                      {m.title}
+                      Polymarket ↗
                     </a>
-                  </h4>
-                  <div className="tnum mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[12px] text-faint">
-                    {m.leadProb != null && (
-                      <span className="text-base font-semibold text-bull">
-                        领先项 {formatPct(m.leadProb)}
-                      </span>
-                    )}
-                    <span
-                      className={
-                        move.dir === "up"
-                          ? "text-bull"
-                          : move.dir === "down"
-                            ? "text-bear"
-                            : ""
-                      }
-                    >
-                      {move.text}
-                    </span>
                   </div>
                 </li>
               );
@@ -122,14 +145,17 @@ export default async function TopicPage({ params }: Params) {
       <div className="mt-10 rounded-lg border border-line bg-surface p-4 text-[12px] leading-relaxed text-faint">
         <p>
           本页为信息聚合：所有概率来自 Polymarket 公开市场数据，每日自动更新。
-          历史记录为该市场最近一次出现在 Prediction Daily 刊期时的快照。以上为信息解读，不构成投资建议。
+          点击任意市场标题可进入单市场全周期档案查看历次入刊走势与解读。以上为信息解读，不构成投资建议。
         </p>
-        <div className="mt-3 flex gap-4">
+        <div className="mt-3 flex flex-wrap gap-4">
           <Link href="/" className="text-muted transition-colors hover:text-bull">
             ← 今日早报
           </Link>
           <Link href="/topic" className="text-muted transition-colors hover:text-bull">
             全部主题 →
+          </Link>
+          <Link href="/markets" className="text-muted transition-colors hover:text-bull">
+            市场检索库 →
           </Link>
           <Link href="/archive" className="text-muted transition-colors hover:text-bull">
             往期归档 →

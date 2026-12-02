@@ -3,6 +3,7 @@
 import { eq, desc, inArray } from "drizzle-orm";
 import { getDb } from "./index";
 import { seoTopics, seoReports, issueItems } from "./schema";
+import { isIsolatedLocalPreview, PREVIEW_ISSUES, PREVIEW_TOPICS } from "../preview-fixtures";
 import type { SeoTopic, SeoReport, Category } from "../types";
 
 // ── 主题页 ──────────────────────────────────────────────────────
@@ -46,12 +47,18 @@ export async function upsertSeoTopic(t: SeoTopic): Promise<void> {
 }
 
 export async function getSeoTopic(slug: string): Promise<SeoTopic | null> {
+  if (isIsolatedLocalPreview()) {
+    return PREVIEW_TOPICS.find((t) => t.slug === slug) ?? null;
+  }
   const db = getDb();
   const rows = await db.select().from(seoTopics).where(eq(seoTopics.slug, slug)).limit(1);
   return rows[0] ? rowToTopic(rows[0]) : null;
 }
 
 export async function listAllSeoTopicSlugs(): Promise<SeoTopic[]> {
+  if (isIsolatedLocalPreview()) {
+    return PREVIEW_TOPICS;
+  }
   const db = getDb();
   const rows = await db.select().from(seoTopics).orderBy(desc(seoTopics.firstSeen));
   return rows.map(rowToTopic);
@@ -70,6 +77,20 @@ export type TopicMarketRow = {
 
 export async function getTopicMarketRows(slugs: string[]): Promise<TopicMarketRow[]> {
   if (slugs.length === 0) return [];
+  if (isIsolatedLocalPreview()) {
+    const latestIss = PREVIEW_ISSUES[PREVIEW_ISSUES.length - 1];
+    return (latestIss?.markets ?? [])
+      .filter((m) => slugs.includes(m.slug))
+      .map((m) => ({
+        slug: m.slug,
+        title: m.title,
+        issueDate: latestIss.date,
+        sourceUrl: m.sourceUrl,
+        category: m.category,
+        leadProb: m.outcomes[0]?.probability ?? null,
+        move24h: m.move24h,
+      }));
+  }
   const db = getDb();
   const rows = await db
     .select({

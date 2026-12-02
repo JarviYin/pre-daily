@@ -1,7 +1,8 @@
 import { eq, desc, isNotNull } from "drizzle-orm";
 import { getDb } from "./index";
 import { dailyIssues, issueItems, wcBriefings } from "./schema";
-import type { DailyIssue, DailyMarket, NewsBriefing } from "../types";
+import { isIsolatedLocalPreview, PREVIEW_ISSUES } from "../preview-fixtures";
+import type { DailyIssue, DailyMarket, DailyNarrative, DailyRecap, NewsBriefing } from "../types";
 import type { WcBriefing } from "../wc-llm";
 
 /** Idempotent publish: upsert the edition + replace its items atomically. */
@@ -119,6 +120,9 @@ function rowsToIssue(
 }
 
 export async function getIssue(date: string): Promise<DailyIssue | null> {
+  if (isIsolatedLocalPreview()) {
+    return PREVIEW_ISSUES.find((i) => i.date === date) ?? null;
+  }
   const db = getDb();
   const head = await db
     .select()
@@ -134,6 +138,9 @@ export async function getIssue(date: string): Promise<DailyIssue | null> {
 }
 
 export async function getLatestIssueDate(): Promise<string | null> {
+  if (isIsolatedLocalPreview()) {
+    return PREVIEW_ISSUES[PREVIEW_ISSUES.length - 1]?.date ?? null;
+  }
   const db = getDb();
   const rows = await db
     .select({ date: dailyIssues.date })
@@ -150,6 +157,9 @@ export async function getLatestIssue(): Promise<DailyIssue | null> {
 
 /** All published edition dates, newest first (for archive + sitemap + SSG). */
 export async function listIssueDates(): Promise<string[]> {
+  if (isIsolatedLocalPreview()) {
+    return [...PREVIEW_ISSUES].reverse().map((i) => i.date);
+  }
   const db = getDb();
   const rows = await db
     .select({ date: dailyIssues.date })
@@ -171,6 +181,12 @@ export async function setIssueNews(date: string, news: NewsBriefing): Promise<vo
 
 /** Edition dates that carry a news briefing, newest first (news archive/SSG). */
 export async function listNewsDates(): Promise<string[]> {
+  if (isIsolatedLocalPreview()) {
+    return [...PREVIEW_ISSUES]
+      .reverse()
+      .filter((i) => i.news !== null)
+      .map((i) => i.date);
+  }
   const db = getDb();
   const rows = await db
     .select({ date: dailyIssues.date })
@@ -180,15 +196,43 @@ export async function listNewsDates(): Promise<string[]> {
   return rows.map((r) => r.date);
 }
 
-/** Edition heads (date + summary) for the archive index, newest first. */
-export async function listIssueHeads(): Promise<
-  { date: string; summary: string }[]
-> {
+export type ArchiveIssueHead = {
+  date: string;
+  summary: string;
+  thesis: string | null;
+  recap: DailyRecap | null;
+  hasNews: boolean;
+};
+
+/** Edition heads (date + summary + optional thesis/recap) for archive & RSS, newest first. */
+export async function listIssueHeads(): Promise<ArchiveIssueHead[]> {
+  if (isIsolatedLocalPreview()) {
+    return [...PREVIEW_ISSUES].reverse().map((i) => ({
+      date: i.date,
+      summary: i.summary,
+      thesis: i.narrative?.thesis ?? null,
+      recap: i.recap ?? null,
+      hasNews: Boolean(i.news),
+    }));
+  }
   const db = getDb();
-  return db
-    .select({ date: dailyIssues.date, summary: dailyIssues.summary })
+  const rows = await db
+    .select({
+      date: dailyIssues.date,
+      summary: dailyIssues.summary,
+      narrative: dailyIssues.narrative,
+      recap: dailyIssues.recap,
+      news: dailyIssues.news,
+    })
     .from(dailyIssues)
     .orderBy(desc(dailyIssues.date));
+  return rows.map((r) => ({
+    date: r.date,
+    summary: r.summary,
+    thesis: (r.narrative as DailyNarrative | null)?.thesis ?? null,
+    recap: (r.recap as DailyRecap | null) ?? null,
+    hasNews: r.news != null,
+  }));
 }
 
 // ── World Cup special ──────────────────────────────────────────────────────

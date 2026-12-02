@@ -46,3 +46,6 @@ next-env.d.ts
 
 # local build scratch dirs (sandbox guard workaround)
 /.next-*
+
+# Local browser QA receipts and screenshots (no production data).
+/qa/focus/

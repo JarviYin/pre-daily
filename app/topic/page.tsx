@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { listAllSeoTopicSlugs } from "@/lib/db/seo-queries";
+import { SiteNav } from "@/components/SiteNav";
 import { EmptyState } from "@/components/EmptyState";
 
 export const revalidate = 300;
@@ -32,6 +33,7 @@ export default async function TopicIndexPage() {
         <p className="mt-1.5 text-center text-[13px] text-faint">
           按主题聚合的预测市场概率历史与最新动态，每日 8:00 更新
         </p>
+        <SiteNav active="topic" />
         <div className="masthead-rule mt-6 h-px w-full" />
       </header>
 
@@ -60,8 +62,11 @@ export default async function TopicIndexPage() {
         </ul>
       )}
 
-      <div className="mt-8 text-center">
-        <Link href="/" className="text-sm text-muted transition-colors hover:text-bull">
+      <div className="mt-8 flex justify-center gap-6 text-sm">
+        <Link href="/markets" className="text-muted transition-colors hover:text-bull">
+          🔍 搜索全部市场
+        </Link>
+        <Link href="/" className="text-muted transition-colors hover:text-bull">
           ← 返回今日早报
         </Link>
       </div>

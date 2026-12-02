@@ -1,12 +1,19 @@
 import type { Outcome } from "@/lib/types";
-import { formatPct } from "@/lib/format";
+import { formatPct, formatMove } from "@/lib/format";
+import { formatOutcomeLabel } from "@/lib/bilingual";
 
-const GRAYS = ["#7f8895", "#646c78", "#4e555f", "#3d434c", "#2f343b"];
+const BAR_VARS = [
+  "var(--bar-2)",
+  "var(--bar-3)",
+  "var(--bar-4)",
+  "var(--bar-5)",
+  "var(--bar-6)",
+];
 
 function colorFor(index: number, option: string): string {
   if (index === 0) return "var(--bull)";
-  if (option === "其他") return "#2a2e35";
-  return GRAYS[Math.min(index - 1, GRAYS.length - 1)];
+  if (option === "其他") return "var(--bar-other)";
+  return BAR_VARS[Math.min(index - 1, BAR_VARS.length - 1)];
 }
 
 export function ProbabilityBar({ outcomes }: { outcomes: Outcome[] }) {
@@ -33,10 +40,13 @@ export function ProbabilityBar({ outcomes }: { outcomes: Outcome[] }) {
         ))}
       </div>
 
-      {/* Legend — leading row emphasised. */}
+      {/* Legend — leading row emphasised + optional per-outcome 24h delta. */}
       <ul className="mt-2.5 grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
         {outcomes.map((o, i) => {
           const lead = i === 0;
+          const label = formatOutcomeLabel(o.option);
+          const hasDelta = o.change != null && Math.abs(o.change) >= 0.01;
+          const mv = hasDelta ? formatMove(o.change ?? null) : null;
           return (
             <li
               key={`${o.option}-legend-${i}`}
@@ -51,20 +61,36 @@ export function ProbabilityBar({ outcomes }: { outcomes: Outcome[] }) {
                   className={`truncate ${lead ? "text-fg" : "text-muted"}`}
                   title={o.option}
                 >
-                  {o.option}
+                  {label}
                 </span>
               </span>
-              <span
-                className={`tnum shrink-0 ${lead ? "text-bull" : "text-muted"}`}
-                style={lead ? { fontWeight: 600 } : undefined}
-              >
-                {formatPct(o.probability)}
+              <span className="tnum flex shrink-0 items-baseline gap-1.5">
+                {mv && (
+                  <span
+                    className="text-[11px]"
+                    style={{
+                      color:
+                        mv.dir === "up"
+                          ? "var(--bull)"
+                          : mv.dir === "down"
+                            ? "var(--bear)"
+                            : "var(--faint)",
+                    }}
+                  >
+                    {mv.text}
+                  </span>
+                )}
+                <span
+                  className={lead ? "text-bull" : "text-muted"}
+                  style={lead ? { fontWeight: 600 } : undefined}
+                >
+                  {formatPct(o.probability)}
+                </span>
               </span>
             </li>
           );
         })}
       </ul>
-      {/* leader is implicitly the first legend row; kept for potential a11y use */}
       <span className="sr-only">最高概率选项：{leader?.option}</span>
     </div>
   );

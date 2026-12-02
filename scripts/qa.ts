@@ -189,6 +189,19 @@ async function main() {
     console.log("⚠ news 缺失（生成失败或旧刊）——不阻塞发布");
   }
 
+  // Gate 16: v3.0 microstructure & cross-venue bounds (optional fields — validate when present).
+  const badSpread = ms.filter((m) =>
+    m.outcomes.some((o) => o.spread != null && (o.spread < 0 || o.spread > 0.5))
+  );
+  check("v3 outcome spreads within [0, 50pt]", badSpread.length === 0);
+
+  const badKalshi = ms.filter((m) => {
+    const k = m.analysis?.kalshiRef;
+    if (!k) return false;
+    return !(k.probability > 0 && k.probability < 1 && /^https:\/\/kalshi\.com\//.test(k.url));
+  });
+  check("v3 Kalshi cross-venue refs valid when present", badKalshi.length === 0);
+
   console.log(`\n${failures === 0 ? "✅ ALL GATES PASSED" : `❌ ${failures} GATE(S) FAILED`}`);
   process.exit(failures === 0 ? 0 : 1);
 }

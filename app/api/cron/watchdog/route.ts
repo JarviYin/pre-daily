@@ -45,6 +45,11 @@ export async function GET(req: Request) {
     revalidatePath("/");
     revalidatePath(`/daily/${date}`);
     revalidatePath("/archive");
+    revalidatePath("/markets");
+    revalidatePath("/scorecard");
+    for (const m of issue.markets) {
+      revalidatePath(`/market/${m.slug}`);
+    }
 
     // 补发推送：只推新闻版（与主 cron 一致，不再推信号版）。
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.pre-daily.com";

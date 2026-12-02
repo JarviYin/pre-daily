@@ -10,7 +10,7 @@ export function FreshnessBadge({ generatedAt }: { generatedAt: string }) {
     >
       <span
         className="size-1.5 rounded-full"
-        style={{ background: color, boxShadow: `0 0 6px ${color}` }}
+        style={{ background: color }}
       />
       <span className="tnum">更新于 {formatTimestamp(generatedAt)}</span>
       {stale && <span style={{ color: "var(--warn)" }}>· 可能已过期</span>}

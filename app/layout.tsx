@@ -43,16 +43,21 @@ export const metadata: Metadata = {
   },
 };
 
-export const viewport = { themeColor: "#0a0b0e" };
+export const viewport = { themeColor: "#ffffff" };
 
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  const themeInitScript = `try{if(localStorage.getItem("predaily.theme")==="dark"){document.documentElement.setAttribute("data-theme","dark");}}catch(e){}`;
   return (
     <html
       lang="zh-CN"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body className="min-h-full">
         <JsonLd data={graph(orgNode(), websiteNode())} />
         {children}

@@ -1,12 +1,14 @@
 {
   "name": "pre-daily",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:focus": "node --import tsx --test tests/focus.test.ts tests/focus-route.test.ts"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",

@@ -40,6 +40,11 @@ export async function GET(req: Request) {
     revalidatePath("/");
     revalidatePath(`/daily/${date}`);
     revalidatePath("/archive");
+    revalidatePath("/markets");
+    revalidatePath("/scorecard");
+    for (const m of issue.markets) {
+      revalidatePath(`/market/${m.slug}`);
+    }
 
     // World Cup special — best-effort companion; a failure here must NEVER
     // affect the main edition. Stops generating after the tournament (SUNSET).

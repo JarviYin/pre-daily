@@ -2,6 +2,7 @@ import Link from "next/link";
 import { formatCnDate } from "@/lib/date";
 import { FreshnessBadge } from "./FreshnessBadge";
 import { SubscribeButton } from "./SubscribeCTA";
+import { SiteNav } from "./SiteNav";
 
 export function Masthead({
   date,
@@ -25,6 +26,8 @@ export function Masthead({
 
       <SubscribeButton />
 
+      <SiteNav active="signal" date={date} />
+
       <div className="masthead-rule mt-6 h-px w-full" />
 
       <div className="mt-3 flex flex-col items-center justify-between gap-2 text-[12px] text-faint sm:flex-row">
@@ -43,6 +46,8 @@ export function Masthead({
           >
             Polymarket
           </a>
+          {" · "}
+          <span className="text-faint">Kalshi 对照</span>
         </span>
       </div>
     </header>

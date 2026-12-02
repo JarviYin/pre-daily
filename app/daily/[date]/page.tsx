@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { EditionView } from "@/components/EditionView";
 import { getIssue, listIssueDates } from "@/lib/db/queries";
+import { getMarketHistoriesBySlugs } from "@/lib/db/market-queries";
 import { formatCnDate, isValidDate } from "@/lib/date";
 import { getWcCard } from "@/lib/wc-card";
 
@@ -28,7 +29,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     const issue = await getIssue(date);
     if (!issue) return {};
     const title = `${formatCnDate(date)} 预测市场中文早报`;
-    const desc = issue.summary.slice(0, 110);
+    const desc = (issue.narrative?.thesis || issue.summary).slice(0, 110);
     return {
       title,
       description: desc,
@@ -48,12 +49,16 @@ export default async function DailyPage({ params }: Params) {
   const issue = await getIssue(date);
   if (!issue) notFound();
 
-  const dates = await listIssueDates();
+  const [dates, marketHistories, wcCard] = await Promise.all([
+    listIssueDates(),
+    getMarketHistoriesBySlugs(issue.markets.map((m) => m.slug)).catch(
+      () => new Map()
+    ),
+    getWcCard(),
+  ]);
   const idx = dates.indexOf(date);
-  // dates are newest-first: next (newer) is idx-1, prev (older) is idx+1.
   const nextDate = idx > 0 ? dates[idx - 1] : null;
   const prevDate = idx >= 0 ? dates[idx + 1] ?? null : null;
-  // Edition ordinal counts from the oldest issue (第1刊).
   const editionNumber = idx >= 0 ? dates.length - idx : undefined;
 
   return (
@@ -62,7 +67,8 @@ export default async function DailyPage({ params }: Params) {
       prevDate={prevDate}
       nextDate={nextDate}
       editionNumber={editionNumber}
-      wcCard={await getWcCard()}
+      wcCard={wcCard}
+      marketHistories={marketHistories}
     />
   );
 }

@@ -1,4 +1,4 @@
-import type { MacroChip, MacroCalendarItem } from "./types";
+import type { CrossVenuePair, MacroChip, MacroCalendarItem } from "./types";
 
 // ─────────────────────────────────────────────────────────────
 // External macro-market snapshot + week-ahead macro calendar for 宏观视角.
@@ -528,7 +528,8 @@ export type MacroFacts = {
  */
 export function macroFactsForPrompt(
   s: MacroSnapshot | null,
-  calendar: MacroCalendarItem[]
+  calendar: MacroCalendarItem[],
+  crossVenue: CrossVenuePair[] = []
 ): MacroFacts | null {
   const lines: string[] = [];
   if (s?.treasury) {
@@ -568,9 +569,20 @@ export function macroFactsForPrompt(
     return `- ${shanghaiLabel(c.date)} ${c.label}（${c.impact === "high" ? "高影响" : "中影响"}${extra ? `，${extra}` : ""}）`;
   });
 
-  if (lines.length === 0 && calLines.length === 0) return null;
+  const cvLines = crossVenue.slice(0, 5).map((cv) => {
+    const diff =
+      Math.abs(cv.spreadPt) < 0.5
+        ? "两市高度一致"
+        : cv.spreadPt > 0
+          ? `Polymarket 高 ${cv.spreadPt.toFixed(1)}pt`
+          : `Kalshi 高 ${Math.abs(cv.spreadPt).toFixed(1)}pt`;
+    return `- ${sanitizeCal(cv.polyTitle)}（${sanitizeCal(cv.polyOption)}）：Polymarket ${(cv.polyProb * 100).toFixed(1)}% vs Kalshi ${(cv.kalshiProb * 100).toFixed(1)}%（${diff}）`;
+  });
+
+  if (lines.length === 0 && calLines.length === 0 && cvLines.length === 0) return null;
   const parts: string[] = [];
   if (lines.length) parts.push(`【外部行情快照 · 真实数据，可直接引用】\n${lines.join("\n")}`);
+  if (cvLines.length) parts.push(`【跨平台定价对照 · Polymarket vs Kalshi 合规盘口真实数据】\n${cvLines.join("\n")}`);
   if (calLines.length) parts.push(`【未来一周美国宏观日历 · 真实日程】\n${calLines.join("\n")}`);
   return {
     text: parts.join("\n\n"),

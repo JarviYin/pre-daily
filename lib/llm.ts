@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import { z } from "zod";
-import type { MarketAnalysis, Outcome } from "./types";
+import type { KalshiBenchmark, MarketAnalysis, Outcome } from "./types";
 import type { MacroFacts } from "./macro";
 import { CATEGORY_META } from "./categories";
 
@@ -24,7 +24,8 @@ export type AnalyzeInput = {
   headlineOption: string | null; // WHICH outcome moved most (was omitted pre-v3)
   surge: number; // 24h volume / own 7d daily avg
   isNew: boolean;
-  outcomes: Outcome[]; // each may carry its own 24h `change`
+  outcomes: Outcome[]; // each may carry its own 24h `change` / `change7d` / `spread`
+  kalshiRef?: KalshiBenchmark | null; // optional verified cross-venue benchmark
 };
 
 // The editorial (summarizeDay) additionally sees each market's per-market
@@ -87,6 +88,8 @@ export function summaryModelId(): string {
 }
 
 const AnalysisSchema = z.object({
+  // v3.0 bilingual headline: optional so historical/fallback responses never fail validation.
+  zhTitle: z.string().trim().min(2).max(80).optional().catch(undefined),
   insight: z.string().trim().min(1).max(200),
   signal: z.string().trim().min(1).max(200),
   // 交易视角 is an enhancement: optional so a model omission degrades the card
@@ -131,6 +134,21 @@ function marketFacts(m: AnalyzeInput): string {
     .join("、");
   const lead = m.outcomes[0];
   const dLeft = daysToEnd(m.endDate);
+  const extraLines: string[] = [];
+  if (lead?.change7d != null && Math.abs(lead.change7d) >= 0.005) {
+    extraLines.push(`领先项过去7天累计变动：${pts(lead.change7d)}`);
+  }
+  if (lead?.spread != null) {
+    extraLines.push(`盘口买卖价差（Spread）：${(lead.spread * 100).toFixed(1)} 个百分点`);
+  }
+  if (m.kalshiRef) {
+    const k = m.kalshiRef;
+    extraLines.push(
+      `跨平台对照（Kalshi 合规盘口同题合约 ${sanitize(k.marketTicker)}）：${pct(k.probability)}（Polymarket 较 Kalshi ${
+        k.spreadPt >= 0 ? `高 ${k.spreadPt.toFixed(1)}pt` : `低 ${Math.abs(k.spreadPt).toFixed(1)}pt`
+      }）`
+    );
+  }
   return [
     `标题：${sanitize(m.title)}`,
     `分类：${CATEGORY_META[m.category].label}`,
@@ -138,6 +156,7 @@ function marketFacts(m: AnalyzeInput): string {
     `完整概率分布（含各选项24h变动）：${dist}`,
     `领先项过去24小时变动：${pts(m.leadingChange)}`,
     `今日最大异动选项：${m.headlineOption ? sanitize(m.headlineOption) : "无明显异动"}（${pts(m.move24h)}）`,
+    ...extraLines,
     `资金放量倍数（24h量/近7日日均）：${
       m.surge >= 1.05
         ? `${m.surge.toFixed(1)}x`
@@ -185,10 +204,11 @@ export async function analyzeMarket(
         "仅当本市场与以上宏观行情/日历存在直接关联时引用其具体数字；无关时完全忽略，绝不硬扯。\n\n"
       : "") +
     "请基于以上 <market_data> 中的真实数据，输出 JSON：{\n" +
-    '  "insight": "1-2句(≤60字)：此刻市场在 price-in 什么、为什么今天会动；必须引用具体数字（至少领先选项概率，平稳日也要，如「领先者45%持平」），并按信号分级判断这是高确信重定价、多空对峙还是薄量漂移；无催化数据就明说",\n' +
+    '  "zhTitle": "忠实直译原英文标题为自然简练的中文问题或主题(≤34字)，保留核心主体与时间条件，绝不编造",\n' +
+    '  "insight": "1-2句(≤60字)：此刻市场在 price-in 什么、为什么今天会动（若有7日变动或Kalshi跨平台价差可顺带点明趋势/共识）；必须引用具体数字（至少领先选项概率，平稳日也要，如「领先者45%持平」），并按信号分级判断这是高确信重定价、多空对峙还是薄量漂移；无催化数据就明说",\n' +
     '  "signal": "一句话(≤50字)：这对哪个具体资产/事件偏多、偏空还是中性；分布是零和的——涨的点数来自谁的下跌，能点名就点名",\n' +
-    '  "trade": "1-2句(≤60字)：交易视角——当前定价偏贵/偏便宜/合理（远期极端概率考虑向50%压缩的偏差），宜顺势/逆向/观望，给出关键触发条件或失效条件；信息解读非投资建议",\n' +
-    '  "risk": "一句话(≤35字)：可信度/风险提示，结合流动性高低、是否临近截止、是否新晋、分歧程度"\n' +
+    '  "trade": "1-2句(≤60字)：交易视角——当前定价偏贵/偏便宜/合理（远期极端概率考虑向50%压缩的偏差，若有盘口价差/Kalshi对照可纳入），宜顺势/逆向/观望，给出关键触发条件或失效条件；信息解读非投资建议",\n' +
+    '  "risk": "一句话(≤35字)：可信度/风险提示，结合流动性高低、盘口价差、是否临近截止、是否新晋、分歧程度"\n' +
     "}";
 
   const model = analysisModelId();

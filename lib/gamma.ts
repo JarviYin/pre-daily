@@ -42,9 +42,11 @@ const AI_MIN = 2;
 // verified live 2026-08. Revisit when end dates approach.
 const AI_WATCHLIST_SLUGS = [
   "which-company-has-best-ai-model-end-of-2026",
+  "which-company-has-best-ai-model-end-of-2027",
   "openai-ipo-by",
   "will-anthropics-valuation-hit-by-december-31",
   "gpt-6-released-by",
+  "agi-by-2027",
 ];
 const MAX_OUTCOMES = 6; // top outcomes shown; remainder folded into "其他"
 const MAX_PER_CATEGORY = 3; // editorial: stop one topic monopolising the board
@@ -76,10 +78,31 @@ type RawMarket = {
   outcomes?: unknown;
   outcomePrices?: unknown;
   oneDayPriceChange?: number;
+  oneWeekPriceChange?: number;
+  spread?: number | string;
+  bestBid?: number | string;
+  bestAsk?: number | string;
   volume?: string | number;
   active?: boolean;
   closed?: boolean;
 };
+
+/** Extract validated orderbook spread in probability points (0..0.5), or null. */
+export function extractMarketSpread(m: Pick<RawMarket, "spread" | "bestBid" | "bestAsk">): number | null {
+  if (m.spread != null) {
+    const sp = typeof m.spread === "string" ? parseFloat(m.spread) : m.spread;
+    if (Number.isFinite(sp) && sp >= 0 && sp <= 0.5) return Number(sp.toFixed(4));
+  }
+  if (m.bestBid != null && m.bestAsk != null) {
+    const bid = typeof m.bestBid === "string" ? parseFloat(m.bestBid) : m.bestBid;
+    const ask = typeof m.bestAsk === "string" ? parseFloat(m.bestAsk) : m.bestAsk;
+    if (Number.isFinite(bid) && Number.isFinite(ask) && ask >= bid && bid >= 0 && ask <= 1) {
+      const diff = ask - bid;
+      if (diff <= 0.5) return Number(diff.toFixed(4));
+    }
+  }
+  return null;
+}
 type RawEvent = {
   id?: string | number;
   title?: string;
@@ -205,7 +228,13 @@ function buildOutcomes(ev: RawEvent): {
   const isPartition = ev.negRisk === true || ev.enableNegRisk === true;
 
   // Each entry's `change` is the 24h delta of THAT outcome in absolute points.
-  let raw: { option: string; probability: number; change: number | null }[] = [];
+  let raw: {
+    option: string;
+    probability: number;
+    change: number | null;
+    change7d: number | null;
+    spread: number | null;
+  }[] = [];
 
   if (isPartition) {
     for (const m of markets) {
@@ -229,6 +258,8 @@ function buildOutcomes(ev: RawEvent): {
         option: label,
         probability: prices[yesIdx] ?? 0,
         change: typeof m.oneDayPriceChange === "number" ? m.oneDayPriceChange : null,
+        change7d: typeof m.oneWeekPriceChange === "number" ? m.oneWeekPriceChange : null,
+        spread: extractMarketSpread(m),
       });
     }
   } else if (markets.length === 1) {
@@ -242,12 +273,16 @@ function buildOutcomes(ev: RawEvent): {
       return null;
     }
     const odc = typeof m.oneDayPriceChange === "number" ? m.oneDayPriceChange : null;
+    const owc = typeof m.oneWeekPriceChange === "number" ? m.oneWeekPriceChange : null;
+    const sp = extractMarketSpread(m);
     names.forEach((name, i) => {
       const isYes = name.toLowerCase() === "yes";
       raw.push({
         option: name,
         probability: prices[i] ?? 0,
         change: odc === null ? null : isYes ? odc : -odc,
+        change7d: owc === null ? null : isYes ? owc : -owc,
+        spread: sp,
       });
     });
   } else {
@@ -259,7 +294,7 @@ function buildOutcomes(ev: RawEvent): {
   raw = raw.filter((o) => o.probability > 0);
   if (raw.length === 0) return null;
 
-  // Normalise probabilities to sum to 1, AND scale each outcome's 24h change
+  // Normalise probabilities to sum to 1, AND scale each outcome's 24h/7d change
   // into the SAME normalized space — so a reconstructed before/after
   // (after − change) stays internally consistent with the shown probability.
   const total = raw.reduce((s, o) => s + o.probability, 0);
@@ -267,6 +302,7 @@ function buildOutcomes(ev: RawEvent): {
   for (const o of raw) {
     o.probability /= total;
     if (o.change != null) o.change /= total;
+    if (o.change7d != null) o.change7d /= total;
   }
 
   // HEADLINE move = the outcome with the largest absolute 24h change. Computed
@@ -289,12 +325,14 @@ function buildOutcomes(ev: RawEvent): {
     headline && Math.abs(headline.change) >= 0.005 ? headline.change : null;
   const headlineOption = move24h != null ? headline!.option : null;
 
-  // Carry each outcome's own 24h delta — the LLM reads the DIRECTION of money
-  // (who gained at whose expense), not just the headline scalar.
+  // Carry each outcome's own 24h/7d delta & spread — the LLM reads the DIRECTION
+  // of money (who gained at whose expense) and multi-day trend vs spread tightness.
   let outcomes: Outcome[] = raw.map((o) => ({
     option: o.option,
     probability: o.probability,
     change: o.change,
+    ...(o.change7d != null ? { change7d: o.change7d } : {}),
+    ...(o.spread != null ? { spread: o.spread } : {}),
   }));
 
   if (outcomes.length > MAX_OUTCOMES) {

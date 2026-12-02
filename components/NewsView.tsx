@@ -1,40 +1,69 @@
+import Link from "next/link";
 import { CategoryChip } from "@/components/CategoryChip";
+import { SiteNav } from "@/components/SiteNav";
+import { InlineSparkline } from "@/components/Sparkline";
 import { formatCnDate } from "@/lib/date";
 import { formatMove, formatPct, formatVolume } from "@/lib/format";
-import type { NewsItem } from "@/lib/types";
+import { formatOutcomeLabel } from "@/lib/bilingual";
+import type { MarketHistoryPoint, NewsItem } from "@/lib/types";
 
-// 新闻版正文（头条 + 要闻 + 方法论），被 /news、/news/[date]、/preview/news
-// 三处复用。数据自包含（生成时已把市场快照注入每个 item）。
-
-/** 市场数字条：领先选项 + 概率 + 24h变动 + 量 + 流动性 + 截止。 */
-function MarketStrip({ item }: { item: NewsItem }) {
+/** 市场数字条：领先选项 + 概率 + 24h变动 + 量 + 流动性 + 截止 + 轨迹入口。 */
+function MarketStrip({
+  item,
+  history,
+}: {
+  item: NewsItem;
+  history?: MarketHistoryPoint[];
+}) {
   const move = formatMove(item.move24h);
   const moveColor =
     move.dir === "up" ? "text-bull" : move.dir === "down" ? "text-bear" : "text-faint";
   return (
-    <div className="tnum mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[12px] text-faint">
-      <span className="max-w-[45%] truncate text-muted">{item.leadOption}</span>
-      <span className="text-base font-semibold text-bull">{formatPct(item.leadProb)}</span>
-      <span className={moveColor}>{move.text}</span>
-      <span>24h {formatVolume(item.volume24hr)}</span>
-      <span>流动性 {formatVolume(item.liquidity)}</span>
-      {item.endDate && <span>截止 {item.endDate.slice(0, 10)}</span>}
+    <div className="tnum mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-faint">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="max-w-[14rem] truncate text-muted">
+          {formatOutcomeLabel(item.leadOption)}
+        </span>
+        <span className="text-base font-semibold text-bull">{formatPct(item.leadProb)}</span>
+        <span className={moveColor}>{move.text}</span>
+        <span>24h {formatVolume(item.volume24hr)}</span>
+        <span>流动性 {formatVolume(item.liquidity)}</span>
+        {item.endDate && <span>截止 {item.endDate.slice(0, 10)}</span>}
+      </div>
+      <InlineSparkline
+        slug={item.slug}
+        points={history?.map((h) => ({ date: h.date, prob: h.leadProb }))}
+      />
     </div>
   );
 }
 
-function NewsBody({ item }: { item: NewsItem }) {
+function NewsBody({
+  item,
+  history,
+}: {
+  item: NewsItem;
+  history?: MarketHistoryPoint[];
+}) {
   return (
     <>
       <p className="mt-3 text-[14px] leading-relaxed text-fg">{item.story}</p>
-      <MarketStrip item={item} />
+      <MarketStrip item={item} history={history} />
       <p className="mt-3 text-[13px] leading-relaxed">
         <span className="font-medium text-bull">为什么重要 </span>
         <span className="text-muted">{item.significance}</span>
       </p>
-      <p className="mt-1.5 text-[12px] leading-relaxed text-faint">
-        可信度 · {item.confidence}
-      </p>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12px] text-faint">
+        <span>可信度 · {item.confidence}</span>
+        <a
+          href={item.sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-muted transition-colors hover:text-bull"
+        >
+          Polymarket 原盘口 ↗
+        </a>
+      </div>
     </>
   );
 }
@@ -45,12 +74,14 @@ export function NewsView({
   generatedAt,
   badge,
   footnote,
+  marketHistories,
 }: {
   date: string;
   items: NewsItem[];
   generatedAt?: string;
-  badge?: string; // e.g. "新闻版 · 原型预览"
-  footnote?: string; // extra prototype note (prototype page only)
+  badge?: string;
+  footnote?: string;
+  marketHistories?: Map<string, MarketHistoryPoint[]>;
 }) {
   const [lead, ...rest] = items;
 
@@ -59,9 +90,9 @@ export function NewsView({
       {/* Header — 新闻版 masthead */}
       <header className="pt-10 sm:pt-14">
         <div className="flex items-center justify-center gap-2">
-          <h1 className="font-mono text-xl font-bold tracking-[0.2em] text-fg sm:text-2xl">
+          <Link href="/" className="font-mono text-xl font-bold tracking-[0.2em] text-fg sm:text-2xl">
             PREDICTION<span className="text-bull"> · </span>DAILY
-          </h1>
+          </Link>
           {badge && (
             <span className="rounded border border-warn/50 px-1.5 py-0.5 text-[11px] font-medium text-warn">
               {badge}
@@ -74,6 +105,7 @@ export function NewsView({
         <p className="mt-1.5 text-center text-[13px] text-faint">
           基于 Polymarket 真实市场数据，用真金白银的定价改写今日世界要闻
         </p>
+        <SiteNav active="news" date={date} />
         <div className="masthead-rule mt-6 h-px w-full" />
       </header>
 
@@ -88,16 +120,14 @@ export function NewsView({
               <CategoryChip category={lead.category} />
             </div>
             <h2 className="mt-3 text-[20px] font-semibold leading-snug text-fg sm:text-[24px]">
-              <a
-                href={lead.sourceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+              <Link
+                href={`/market/${lead.slug}`}
                 className="transition-colors hover:text-bull"
               >
                 {lead.title}
-              </a>
+              </Link>
             </h2>
-            <NewsBody item={lead} />
+            <NewsBody item={lead} history={marketHistories?.get(lead.slug)} />
           </div>
         </article>
       )}
@@ -120,16 +150,14 @@ export function NewsView({
                   <CategoryChip category={item.category} />
                 </div>
                 <h3 className="mt-2 text-[17px] font-semibold leading-snug text-fg">
-                  <a
-                    href={item.sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <Link
+                    href={`/market/${item.slug}`}
                     className="transition-colors hover:text-bull"
                   >
                     {item.title}
-                  </a>
+                  </Link>
                 </h3>
-                <NewsBody item={item} />
+                <NewsBody item={item} history={marketHistories?.get(item.slug)} />
               </article>
             ))}
           </div>

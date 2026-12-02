@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { NewsView } from "@/components/NewsView";
 import { getIssue, listNewsDates } from "@/lib/db/queries";
+import { getMarketHistoriesBySlugs } from "@/lib/db/market-queries";
 import { formatCnDate, formatTimestamp, isValidDate } from "@/lib/date";
 
 export const revalidate = 300;
@@ -10,7 +11,6 @@ export const dynamicParams = true;
 
 type Params = { params: Promise<{ date: string }> };
 
-// 历史新闻版（/news/[date]），与信号版 /daily/[date] 平行的第二编辑角度。
 export async function generateStaticParams() {
   try {
     const dates = await listNewsDates();
@@ -52,8 +52,15 @@ export default async function NewsDatePage({ params }: Params) {
   const news = issue.news;
   let prevDate: string | null = null;
   let nextDate: string | null = null;
+  let marketHistories = new Map();
   try {
-    const dates = await listNewsDates();
+    const [dates, histories] = await Promise.all([
+      listNewsDates(),
+      getMarketHistoriesBySlugs(news.items.map((it) => it.slug)).catch(
+        () => new Map()
+      ),
+    ]);
+    marketHistories = histories;
     const idx = dates.indexOf(date);
     nextDate = idx > 0 ? dates[idx - 1] : null;
     prevDate = idx >= 0 ? dates[idx + 1] ?? null : null;
@@ -67,6 +74,7 @@ export default async function NewsDatePage({ params }: Params) {
         date={news.date}
         items={news.items}
         generatedAt={formatTimestamp(news.generatedAt)}
+        marketHistories={marketHistories}
       />
       <div className="mx-auto -mt-6 w-full max-w-2xl px-4 pb-12 text-center text-[13px] sm:px-6">
         <div className="flex items-center justify-center gap-4">

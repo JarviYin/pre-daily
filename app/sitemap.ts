@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { listIssueDates, listWcBriefingDates, listNewsDates } from "@/lib/db/queries";
 import { listAllSeoTopicSlugs } from "@/lib/db/seo-queries";
+import { listTrackedMarketSlugsForSitemap } from "@/lib/db/market-queries";
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://www.pre-daily.com";
 
@@ -11,6 +12,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let wcDates: string[] = [];
   let newsDates: string[] = [];
   let topics: Awaited<ReturnType<typeof listAllSeoTopicSlugs>> = [];
+  let trackedMarkets: { slug: string; lastSeen: string }[] = [];
   try {
     dates = await listIssueDates();
   } catch {
@@ -31,6 +33,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   } catch {
     /* ignore */
   }
+  try {
+    trackedMarkets = await listTrackedMarketSlugsForSitemap();
+  } catch {
+    /* ignore */
+  }
 
   const editions: MetadataRoute.Sitemap = dates.map((d) => ({
     url: `${SITE}/daily/${d}`,
@@ -39,22 +46,27 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
+  const marketPages: MetadataRoute.Sitemap = trackedMarkets.map((m) => ({
+    url: `${SITE}/market/${m.slug}`,
+    lastModified: `${m.lastSeen}T00:00:00Z`,
+    changeFrequency: "daily",
+    priority: 0.75,
+  }));
+
   const wcPages: MetadataRoute.Sitemap = wcDates.map((d) => ({
     url: `${SITE}/worldcup/${d}`,
     lastModified: `${d}T00:00:00Z`,
-    changeFrequency: "daily",
-    priority: 0.7,
+    changeFrequency: "monthly",
+    priority: 0.4,
   }));
 
-  // SEO 主题聚合页（每日循环刷新内容与 lastUpdated）。
   const topicPages: MetadataRoute.Sitemap = topics.map((t) => ({
     url: `${SITE}/topic/${t.slug}`,
     lastModified: `${t.lastUpdated}T00:00:00Z`,
     changeFrequency: "daily",
-    priority: 0.7,
+    priority: 0.75,
   }));
 
-  // 新闻版（/news 最新 + 历史各期）。
   const newsPages: MetadataRoute.Sitemap = newsDates.map((d) => ({
     url: `${SITE}/news/${d}`,
     lastModified: `${d}T00:00:00Z`,
@@ -63,7 +75,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }));
 
   const latest = dates[0];
-  const wcLatest = wcDates[0];
   const newsLatest = newsDates[0];
   return [
     {
@@ -79,16 +90,22 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.9,
     },
     {
-      url: `${SITE}/worldcup`,
-      lastModified: wcLatest ? `${wcLatest}T00:00:00Z` : undefined,
+      url: `${SITE}/markets`,
+      lastModified: latest ? `${latest}T00:00:00Z` : undefined,
       changeFrequency: "daily",
-      priority: 0.9,
+      priority: 0.85,
     },
-    { url: `${SITE}/worldcup/archive`, changeFrequency: "daily", priority: 0.4 },
-    { url: `${SITE}/topic`, changeFrequency: "daily", priority: 0.6 },
+    {
+      url: `${SITE}/scorecard`,
+      lastModified: latest ? `${latest}T00:00:00Z` : undefined,
+      changeFrequency: "daily",
+      priority: 0.8,
+    },
+    { url: `${SITE}/topic`, changeFrequency: "daily", priority: 0.7 },
     { url: `${SITE}/about`, changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE}/archive`, changeFrequency: "daily", priority: 0.5 },
     ...topicPages,
+    ...marketPages,
     ...editions,
     ...newsPages,
     ...wcPages,

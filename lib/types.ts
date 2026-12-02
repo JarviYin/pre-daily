@@ -19,14 +19,34 @@ export type Outcome = {
   // 24h delta of THIS outcome in the same normalized space as `probability`.
   // Optional/nullable ⇒ pre-existing rows (and the folded "其他" line) lack it.
   change?: number | null;
+  // v3.0: 7d delta in the same normalized space (from Gamma oneWeekPriceChange).
+  change7d?: number | null;
+  // v3.0: orderbook bid-ask spread in probability points (0..1, e.g. 0.01 = 1¢).
+  spread?: number | null;
+};
+
+// Cross-venue regulated benchmark (Kalshi public Trade API v2).
+// Stored optionally inside jsonb (`MarketAnalysis.kalshiRef` / `DailyMacro.crossVenue`)
+// so zero SQL schema migration is needed and historical rows degrade cleanly.
+export type KalshiBenchmark = {
+  eventTicker: string;
+  marketTicker: string;
+  title: string;
+  optionLabel?: string;
+  probability: number; // 0..1
+  // Signed difference in percentage points: (Polymarket - Kalshi) * 100.
+  spreadPt: number;
+  url: string;
 };
 
 // What the LLM returns per market — grounded, honest, no fabricated facts.
 export type MarketAnalysis = {
+  zhTitle?: string; // v3.0: 忠实直译的中文市场问题标题（历史行可能缺，自动回退）
   insight: string; // 一句解读：市场此刻在 price-in 什么
   signal: string; // 信号含义：对什么资产/事件偏多/偏空
   trade?: string; // 交易视角：当前定价偏贵/偏便宜/合理，顺势/逆向/观望 + 风险回报（新增，历史行可能缺）
   risk: string; // 可信度 / 风险提示（流动性、解析标准、临近截止等）
+  kalshiRef?: KalshiBenchmark | null; // v3.0: 同题 Kalshi 合规盘口赔率对照（有确定性匹配时注入）
 };
 
 // Why a market earned its slot in TODAY's edition. Drives the visual badges
@@ -100,12 +120,25 @@ export type MacroCalendarItem = {
   source: "forexfactory" | "fed";
 };
 
+export type CrossVenuePair = {
+  polySlug: string;
+  polyTitle: string;
+  polyOption: string;
+  polyProb: number; // 0..1
+  kalshiTicker: string;
+  kalshiTitle: string;
+  kalshiProb: number; // 0..1
+  kalshiUrl: string;
+  spreadPt: number; // (polyProb - kalshiProb) * 100
+};
+
 export type DailyMacro = {
   chips: MacroChip[]; // external market snapshot (deterministic)
   calendar: MacroCalendarItem[]; // week-ahead macro calendar (deterministic)
   view: string; // 宏观定价：宏观类市场赔率 × 真实行情的交叉解读
   divergence: string; // 分歧信号：预测市场 vs 传统市场/共识的最大反差
   watch: string; // 一周前瞻：日历上的催化与「若…则…」观察点
+  crossVenue?: CrossVenuePair[]; // v3.0: Polymarket × Kalshi 跨平台定价对照（可选，兼容旧行）
 };
 
 // ── 论点线（narrative）────────────────────────────────────────────
@@ -238,3 +271,98 @@ export function liquidityTier(liquidity: number): LiquidityTier {
   if (liquidity >= 500_000) return "medium";
   return "low";
 }
+
+// ── v3.0 纵向市场轨迹与复盘账本模型（纯查询聚合，零数据库表迁移）────────────
+
+export type MarketHistoryPoint = {
+  date: string; // YYYY-MM-DD
+  leadOption: string;
+  leadProb: number; // 0..1
+  move24h: number | null;
+  volume24hr: number;
+  liquidity: number;
+};
+
+export type MarketAppearance = {
+  issueDate: string;
+  rank: number;
+  role: EditionRole;
+  leadOption: string;
+  leadProb: number;
+  move24h: number | null;
+  leadingChange: number | null;
+  volume: number;
+  volume24hr: number;
+  liquidity: number;
+  surge: number;
+  badges: Badge[];
+  outcomes: Outcome[];
+  analysis: MarketAnalysis | null;
+  zhTitle?: string;
+};
+
+export type MarketDossier = {
+  slug: string;
+  marketId: string;
+  title: string;
+  zhTitle?: string;
+  category: Category;
+  sourceUrl: string;
+  endDate: string | null;
+  topicSlug: string | null;
+  topicTitle: string | null;
+  firstSeen: string;
+  lastSeen: string;
+  appearances: MarketAppearance[]; // chronological (oldest → newest) for charting
+  minProb: number;
+  maxProb: number;
+  netChange: number; // latest leadProb - earliest leadProb (when leadOption matches, else 0)
+};
+
+export type TrackedMarketSummary = {
+  slug: string;
+  title: string;
+  zhTitle?: string;
+  category: Category;
+  sourceUrl: string;
+  endDate: string | null;
+  latestDate: string;
+  firstSeen: string;
+  appearances: number;
+  leadOption: string;
+  leadProb: number;
+  move24h: number | null;
+  volume: number;
+  volume24hr: number;
+  liquidity: number;
+  rangePt: number; // (maxProb - minProb) * 100 across tracked dates
+  insight: string | null;
+  kalshiRef: KalshiBenchmark | null;
+  history: { date: string; prob: number }[]; // chronological sparkline points
+};
+
+export type ScorecardEntry = {
+  issueDate: string; // 被检验判断所在的原刊日期 D
+  auditDate: string | null; // 次日复盘刊日期 D+1（若尚未复盘则为 null）
+  thesis: string; // 原刊论点（若无 narrative 则回退 summary）
+  summary: string;
+  counterView: string | null;
+  watch: string | null;
+  verdict: RecapVerdict | "unreviewed";
+  recapSummary: string | null;
+  recapDetail: string | null;
+  heroTitle: string | null;
+  heroSlug: string | null;
+  heroCategory: Category | null;
+};
+
+export type ScorecardSummary = {
+  totalIssues: number;
+  auditedIssues: number;
+  hitCount: number;
+  missCount: number;
+  pendingCount: number;
+  resolvedCount: number; // hitCount + missCount
+  hitRate: number | null; // hitCount / resolvedCount when resolvedCount > 0
+  entries: ScorecardEntry[]; // newest first
+};

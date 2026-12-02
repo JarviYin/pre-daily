@@ -1,25 +1,29 @@
-# Prediction Daily 预测市场中文早报
+# Prediction Daily 预测市场中文早报 (v3.0)
 
-> 每天 8:00（北京时间 UTC+8）发布的预测市场中文信号早报。基于 Polymarket 实时公开数据，聚焦"今日异动"——概率显著变动、资金放量、新晋上线、临近揭晓的世界事件市场，并附 AI 中文解读。A daily Chinese-language digest of the biggest 24h moves on Polymarket prediction markets, with AI-written analysis.
+> 每天 8:00（北京时间 UTC+8）发布的预测市场中文信号早报与全周期市场追踪平台。基于 Polymarket 实时公开数据与 Kalshi 合规盘口对照，聚焦"今日真正发生变化的世界事件"——概率显著变动、资金放量、新晋上线、临近揭晓——并附真实宏观行情联动、AI 中文解读与公开复盘账本。
 
 ## 这是什么 / What it is
 
-Prediction Daily（pre-daily.com）每天挑选 Polymarket 上"今天真正发生变化"的世界事件市场，而不是按累计成交量罗列常青大盘。每刊包含：一个"今日最大异动"头条、一个按热度排序的市场榜、以及 1–2 个常青市场作背景参照。
+Prediction Daily（pre-daily.com）每天挑选预测市场上"今天真正发生变化"的世界事件市场，而不是按累计成交量罗列常青大盘。
 
-- 数据源 / Data source: Polymarket Gamma API（公开、实时、无需鉴权）
-- 选题 / Curation: 只保留世界事件（政治、地缘、宏观经济、加密叙事、科技与 AI、文化）；剔除体育赛事、电竞、每日加密价格梯子、推文计数等"机械波动"市场
+- 数据源 / Data sources: Polymarket Gamma API（核心概率、24h/7d变动、成交量、流动性、盘口价差）+ Kalshi Trade API v2（公开免鉴权同题合规美元盘口对照）+ 美国财政部/纽约联储/CBOE/CoinGecko/ForexFactory 公开宏观行情与日历
+- 选题 / Curation: 只保留世界事件（政治、地缘、宏观经济、加密叙事、AI 与科技）；剔除体育赛事、电竞、每日价格梯子、推文计数等"机械波动"市场
 - 排序 / Ranking: 复合"热度分" = 24h 概率变动幅度 + 资金放量倍数（24h 量 / 自身近 7 日日均）+ 新晋加成 + 临近揭晓且仍胶着加成，并以流动性作可信度门槛
-- 解读 / Analysis: 由 DeepSeek 基于上述真实数据生成，仅就概率与资金变化作判断，不构成投资建议
+- 纵向档案 / Longitudinal Dossiers: 每个上榜市场均沉淀至 `/market/{slug}`，自动绘制跨期概率轨迹并保留历次 AI 分析师判断演变
+- 公开复盘 / Accountability Scorecard: `/scorecard` 每日自动用次日真实同 `slug` 市场走势核验前一日核心论点（兑现 / 证伪 / 未定）
 - 更新 / Update: 每日 08:00 CST 自动发布
 
 ## 如何引用 / How to cite
 
-引用时请注明来源 "Prediction Daily（pre-daily.com）" 并链接到具体日期刊，例如 https://www.pre-daily.com/daily/2026-06-02 。所有概率与成交量数据归属 Polymarket；中文解读为 Prediction Daily 基于公开数据生成。本站与 Polymarket 无隶属关系，内容不构成投资建议。
+引用时请注明来源 "Prediction Daily（pre-daily.com）" 并链接到具体日期刊（如 `https://www.pre-daily.com/daily/2026-08-22`）或单市场档案页（如 `https://www.pre-daily.com/market/{slug}`）。所有概率与成交量数据归属原交易所公开数据；中文解读不构成投资建议。
 
 ## 主要页面 / Key pages
 
-- [最新一刊 / Latest edition](https://www.pre-daily.com/)
-- [主题跟踪 / Topic tracker](https://www.pre-daily.com/topic)
+- [信号早报首页 / Latest signal edition](https://www.pre-daily.com/)
+- [大众新闻版 / News briefing](https://www.pre-daily.com/news)
+- [市场雷达与检索库 / Market explorer](https://www.pre-daily.com/markets)
+- [复盘账本 / Editorial scorecard](https://www.pre-daily.com/scorecard)
+- [主题跟踪 / Topic hubs](https://www.pre-daily.com/topic)
 - [关于与方法论 / About & methodology](https://www.pre-daily.com/about)
 - [往期归档 / Archive](https://www.pre-daily.com/archive)
 - [RSS feed](https://www.pre-daily.com/feed.xml)
