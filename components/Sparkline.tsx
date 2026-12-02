@@ -29,7 +29,7 @@ export function InlineSparkline({
     return (
       <Link
         href={`/market/${slug}`}
-        className="tnum inline-flex items-center gap-1 rounded-md border border-line bg-surface-2 px-2 py-0.5 text-[11px] text-muted transition-colors hover:border-bull/40 hover:text-bull"
+        className="tnum inline-flex items-center gap-1 border-b border-transparent pb-0.5 text-[11.5px] text-faint transition-colors hover:border-fg hover:text-fg"
         title="查看该市场在 Prediction Daily 的追踪档案"
       >
         首期收录 · 档案 →
@@ -37,7 +37,7 @@ export function InlineSparkline({
     );
   }
 
-  const geo = computeSparklineGeometry(points, 76, 22, 2, 3);
+  const geo = computeSparklineGeometry(points, 72, 20, 2, 3);
   if (!geo) return null;
 
   const stroke =
@@ -51,7 +51,7 @@ export function InlineSparkline({
   return (
     <Link
       href={`/market/${slug}`}
-      className="group inline-flex items-center gap-2 rounded-md border border-line bg-surface-2/70 px-2 py-0.5 text-[11px] text-muted transition-colors hover:border-bull/40 hover:text-fg"
+      className="group inline-flex items-center gap-2 text-[11.5px] text-muted transition-colors hover:text-fg"
       title={`已追踪 ${points.length} 期（区间 ${formatPct(geo.minProb)}–${formatPct(geo.maxProb)}），点击查看完整走势与历史解读`}
     >
       <svg
@@ -65,13 +65,13 @@ export function InlineSparkline({
           d={geo.linePath}
           fill="none"
           stroke={stroke}
-          strokeWidth="1.6"
+          strokeWidth="1.5"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        {last && <circle cx={last.x} cy={last.y} r="2.2" fill={stroke} />}
+        {last && <circle cx={last.x} cy={last.y} r="2" fill={stroke} />}
       </svg>
-      <span className="tnum whitespace-nowrap group-hover:text-bull">
+      <span className="tnum whitespace-nowrap underline-offset-4 group-hover:underline">
         追踪 {points.length} 期 →
       </span>
     </Link>

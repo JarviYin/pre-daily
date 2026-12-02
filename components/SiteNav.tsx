@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ThemeToggle } from "./ThemeToggle";
+import { PwaInstall } from "./PwaInstall";
 
 export type NavKey =
   | "signal"
@@ -29,30 +30,35 @@ export function SiteNav({
   date?: string;
 }) {
   return (
-    <nav
-      aria-label="全站导航"
-      className="mt-4 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1.5 text-[12px] sm:gap-x-2 sm:text-[13px]"
-    >
-      {NAV_ITEMS.map((item) => {
-        const href =
-          item.key === "for-you" && date ? `/for-you?date=${date}` : item.href;
-        const isActive = active === item.key;
-        return (
-          <Link
-            key={item.key}
-            href={href}
-            aria-current={isActive ? "page" : undefined}
-            className={`rounded-full px-2.5 py-1 transition-colors ${
-              isActive
-                ? "border border-bull/40 bg-bull-dim font-medium text-bull"
-                : "text-muted hover:bg-surface-2 hover:text-fg"
-            }`}
-          >
-            {item.label}
-          </Link>
-        );
-      })}
-      <ThemeToggle />
-    </nav>
+    <div className="mt-6 flex flex-wrap items-center justify-between gap-y-2 border-y border-line py-2">
+      <nav
+        aria-label="全站导航"
+        className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] sm:gap-x-5"
+      >
+        {NAV_ITEMS.map((item) => {
+          const href =
+            item.key === "for-you" && date ? `/for-you?date=${date}` : item.href;
+          const isActive = active === item.key;
+          return (
+            <Link
+              key={item.key}
+              href={href}
+              aria-current={isActive ? "page" : undefined}
+              className={`py-1 transition-colors ${
+                isActive
+                  ? "border-b-[1.5px] border-fg font-medium text-fg"
+                  : "text-muted hover:text-fg"
+              }`}
+            >
+              {item.label}
+            </Link>
+          );
+        })}
+      </nav>
+      <div className="flex items-center gap-2">
+        <PwaInstall />
+        <ThemeToggle />
+      </div>
+    </div>
   );
 }

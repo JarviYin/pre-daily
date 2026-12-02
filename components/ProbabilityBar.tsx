@@ -20,9 +20,9 @@ export function ProbabilityBar({ outcomes }: { outcomes: Outcome[] }) {
   const leader = outcomes[0];
   return (
     <div>
-      {/* Stacked distribution bar — leading outcome in signal green. */}
+      {/* Slim editorial distribution bar */}
       <div
-        className="flex h-2.5 w-full overflow-hidden rounded-full bg-surface-2"
+        className="flex h-1.5 w-full overflow-hidden rounded-full bg-surface-2"
         role="img"
         aria-label={outcomes
           .map((o) => `${o.option} ${formatPct(o.probability)}`)

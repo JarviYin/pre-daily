@@ -132,11 +132,17 @@ export function AudioBriefing({ segments }: { segments: AudioSegment[] }) {
       <button
         type="button"
         onClick={handleTogglePlay}
-        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-[12px] font-medium text-fg transition-colors hover:border-bull/40 hover:text-bull"
+        className="inline-flex cursor-pointer items-center gap-1.5 border border-line px-2.5 py-1 text-[12px] text-fg transition-colors hover:border-fg"
       >
-        <span aria-hidden>
-          {status === "playing" ? "⏸" : "🎧"}
-        </span>
+        {status === "playing" ? (
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+            <path d="M5.5 3.5v9M10.5 3.5v9" strokeLinecap="round" />
+          </svg>
+        ) : (
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden>
+            <path d="M4.5 3.5 12.5 8l-8 4.5v-9Z" strokeLinejoin="round" />
+          </svg>
+        )}
         <span>
           {status === "idle"
             ? "3分钟听早报"
@@ -151,7 +157,7 @@ export function AudioBriefing({ segments }: { segments: AudioSegment[] }) {
           <button
             type="button"
             onClick={cycleRate}
-            className="tnum cursor-pointer rounded-md border border-line bg-surface-2 px-2 py-1 text-[11px] text-muted transition-colors hover:text-fg"
+            className="tnum cursor-pointer border border-line px-2 py-1 text-[11px] text-muted transition-colors hover:border-fg hover:text-fg"
             title="切换播报倍速"
           >
             {rate}x
@@ -159,7 +165,7 @@ export function AudioBriefing({ segments }: { segments: AudioSegment[] }) {
           <button
             type="button"
             onClick={handleStop}
-            className="cursor-pointer rounded-md border border-line bg-surface-2 px-2 py-1 text-[11px] text-muted transition-colors hover:text-bear"
+            className="cursor-pointer border border-line px-2 py-1 text-[11px] text-muted transition-colors hover:border-bear hover:text-bear"
             title="停止播报"
           >
             停止

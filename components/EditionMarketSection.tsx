@@ -32,7 +32,6 @@ export function EditionMarketSection({
   const [compactMode, setCompactMode] = useState(false);
   const [showAllHeat, setShowAllHeat] = useState(false);
 
-  // Category counts for today's edition.
   const counts = new Map<Category, number>();
   for (const m of allMarkets) {
     counts.set(m.category, (counts.get(m.category) ?? 0) + 1);
@@ -49,12 +48,12 @@ export function EditionMarketSection({
     showAllHeat || compactMode ? heatList : heatList.slice(0, HEAT_PREVIEW);
 
   return (
-    <div id="edition-markets" className="mt-8">
-      {/* Interactive filter & density toolbar */}
+    <div id="edition-markets" className="mt-10">
+      {/* Clean hairline filter & density strip */}
       {allMarkets.length > 1 && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-2/60 px-3 py-2">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
           <div
-            className="flex flex-wrap items-center gap-1"
+            className="flex flex-wrap items-center gap-x-4 gap-y-1"
             role="tablist"
             aria-label="按赛道筛选本期市场"
           >
@@ -63,13 +62,13 @@ export function EditionMarketSection({
               role="tab"
               aria-selected={activeCat === "all"}
               onClick={() => setActiveCat("all")}
-              className={`cursor-pointer rounded-md px-2 py-1 text-[12px] transition-colors ${
+              className={`cursor-pointer py-1 text-[12.5px] transition-colors ${
                 activeCat === "all"
-                  ? "bg-surface font-semibold text-bull shadow-xs"
+                  ? "border-b-[1.5px] border-fg font-semibold text-fg"
                   : "text-muted hover:text-fg"
               }`}
             >
-              全部 <span className="tnum text-[11px] opacity-75">{allMarkets.length}</span>
+              全部 <span className="tnum text-[11px] text-faint">{allMarkets.length}</span>
             </button>
             {availableCats.map(([cat, cnt]) => (
               <button
@@ -78,14 +77,14 @@ export function EditionMarketSection({
                 role="tab"
                 aria-selected={activeCat === cat}
                 onClick={() => setActiveCat(cat)}
-                className={`cursor-pointer rounded-md px-2 py-1 text-[12px] transition-colors ${
+                className={`cursor-pointer py-1 text-[12.5px] transition-colors ${
                   activeCat === cat
-                    ? "bg-surface font-semibold text-bull shadow-xs"
+                    ? "border-b-[1.5px] border-fg font-semibold text-fg"
                     : "text-muted hover:text-fg"
                 }`}
               >
                 {CATEGORY_META[cat].label}{" "}
-                <span className="tnum text-[11px] opacity-75">{cnt}</span>
+                <span className="tnum text-[11px] text-faint">{cnt}</span>
               </button>
             ))}
           </div>
@@ -93,22 +92,21 @@ export function EditionMarketSection({
           <button
             type="button"
             onClick={() => setCompactMode((v) => !v)}
-            className="cursor-pointer rounded-md border border-line bg-surface px-2.5 py-1 text-[12px] text-muted transition-colors hover:border-bull/40 hover:text-fg"
+            className="cursor-pointer border border-line px-2.5 py-1 text-[12px] text-muted transition-colors hover:border-fg hover:text-fg"
             title="切换紧凑速览或完整深度卡片"
           >
-            {compactMode ? "📖 展开深度解读" : "⚡ 30秒速览模式"}
+            {compactMode ? "展开深度解读" : "30秒速览模式"}
           </button>
         </div>
       )}
 
-      {/* Filtered view when a specific category is selected */}
+      {/* Filtered view */}
       {filteredList ? (
         <section>
-          <h2 className="flex items-center gap-2 text-sm font-semibold tracking-wide text-muted">
-            <span className="inline-block h-3 w-0.5 bg-bull" />
+          <h2 className="section-rule">
             {CATEGORY_META[activeCat as Category].label}赛道 · 本期入选（{filteredList.length}）
           </h2>
-          <div className="mt-3 flex flex-col gap-4">
+          <div className="mt-2">
             {filteredList.map((m, idx) => (
               <MarketCard
                 key={m.marketId}
@@ -125,7 +123,6 @@ export function EditionMarketSection({
         </section>
       ) : (
         <>
-          {/* Hero mover */}
           {hero && (
             <section id="section-hero">
               <HeroMover
@@ -138,14 +135,10 @@ export function EditionMarketSection({
             </section>
           )}
 
-          {/* Heat list */}
           {heatList.length > 0 && (
-            <section id="section-heat" className="mt-8">
-              <h2 className="flex items-center gap-2 text-sm font-semibold tracking-wide text-muted">
-                <span className="inline-block h-3 w-0.5 bg-bull" />
-                🔥 今日热度榜
-              </h2>
-              <div className="mt-3 flex flex-col gap-4">
+            <section id="section-heat" className="mt-10">
+              <h2 className="section-rule">今日热度榜</h2>
+              <div className="mt-2">
                 {visibleHeat.map((m, i) => (
                   <MarketCard
                     key={m.marketId}
@@ -164,7 +157,7 @@ export function EditionMarketSection({
                   type="button"
                   onClick={() => setShowAllHeat((s) => !s)}
                   aria-expanded={showAllHeat}
-                  className="mt-3 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-line bg-surface py-2.5 text-[13px] font-medium text-muted transition-colors hover:border-bull/40 hover:text-bull"
+                  className="mt-4 flex w-full cursor-pointer items-center justify-center border border-line py-2.5 text-[13px] font-medium text-muted transition-colors hover:border-fg hover:text-fg"
                 >
                   {showAllHeat
                     ? "收起热度榜 ↑"
@@ -174,14 +167,10 @@ export function EditionMarketSection({
             </section>
           )}
 
-          {/* Anchors */}
           {anchors.length > 0 && (
-            <section id="section-anchors" className="mt-8">
-              <h2 className="flex items-center gap-2 text-sm font-semibold tracking-wide text-muted">
-                <span className="inline-block h-3 w-0.5 bg-bull" />
-                🐋 持续高热 · 背景参照
-              </h2>
-              <div className="mt-3 flex flex-col gap-4">
+            <section id="section-anchors" className="mt-10">
+              <h2 className="section-rule">持续高热 · 背景参照</h2>
+              <div className="mt-2">
                 {anchors.map((m, i) => (
                   <MarketCard
                     key={m.marketId}
@@ -198,14 +187,10 @@ export function EditionMarketSection({
             </section>
           )}
 
-          {/* Pre-v2.1 legacy fallback */}
           {legacy.length > 0 && (
-            <section className="mt-8">
-              <h2 className="flex items-center gap-2 text-sm font-semibold tracking-wide text-muted">
-                <span className="inline-block h-3 w-0.5 bg-bull" />
-                市场解读
-              </h2>
-              <div className="mt-3 flex flex-col gap-4">
+            <section className="mt-10">
+              <h2 className="section-rule">市场解读</h2>
+              <div className="mt-2">
                 {legacy.map((m, i) => (
                   <MarketCard
                     key={m.marketId}

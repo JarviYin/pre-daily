@@ -11,6 +11,7 @@ import TopicPage from "@/app/topic/[slug]/page";
 import ArchivePage from "@/app/archive/page";
 import AboutPage from "@/app/about/page";
 import sitemap from "@/app/sitemap";
+import manifest from "@/app/manifest";
 import { GET as getRssFeed } from "@/app/feed.xml/route";
 
 const savedEnv = {
@@ -121,4 +122,10 @@ test("Scorecard, News, Topics, Archive, About, RSS, and Sitemap all render valid
   assert.ok(urls.some((u) => u.endsWith("/markets")));
   assert.ok(urls.some((u) => u.endsWith("/scorecard")));
   assert.ok(urls.some((u) => u.includes("/market/fed-decision-in-december-preview")));
+
+  const mf = manifest();
+  assert.equal(mf.display, "standalone");
+  assert.equal(mf.start_url, "/");
+  assert.ok(mf.icons?.some((i) => i.sizes === "192x192" && i.type === "image/png"));
+  assert.ok(mf.icons?.some((i) => i.sizes === "512x512" && i.type === "image/png"));
 });

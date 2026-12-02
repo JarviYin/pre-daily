@@ -41,6 +41,11 @@ export const metadata: Metadata = {
   alternates: {
     types: { "application/rss+xml": `${SITE_URL}/feed.xml` },
   },
+  appleWebApp: {
+    capable: true,
+    title: "Prediction Daily",
+    statusBarStyle: "default",
+  },
 };
 
 export const viewport = { themeColor: "#ffffff" };

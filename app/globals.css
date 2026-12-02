@@ -4,38 +4,38 @@
 :root {
   --bg: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f4f5f7;
-  --line: #e5e7eb;
-  --fg: #14161a;
-  --muted: #525866;
-  --faint: #737b8c;
+  --surface-2: #f7f8fa;
+  --line: #e8eaee;
+  --fg: #111318;
+  --muted: #4b5262;
+  --faint: #7c8496;
   --bull: #0b875b;
-  --bull-dim: rgba(11, 135, 91, 0.08);
+  --bull-dim: rgba(11, 135, 91, 0.06);
   --bear: #d92d20;
-  --bear-dim: rgba(217, 45, 32, 0.08);
-  --warn: #c87a0a;
+  --bear-dim: rgba(217, 45, 32, 0.06);
+  --warn: #b86e00;
   --accent: #0b875b;
   --bar-2: #64748b;
   --bar-3: #94a3b8;
-  --bar-4: #b0bccb;
-  --bar-5: #cbd5e1;
-  --bar-6: #dce3ec;
-  --bar-other: #e2e8f0;
+  --bar-4: #b5c0cf;
+  --bar-5: #cfd8e3;
+  --bar-6: #e2e8f0;
+  --bar-other: #eaedf2;
 }
 
 html[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0a0b0e;
-  --surface: #14161b;
-  --surface-2: #1b1e25;
-  --line: #262a33;
-  --fg: #e7e9ee;
-  --muted: #9aa1ad;
-  --faint: #697080;
+  --surface: #111318;
+  --surface-2: #171a21;
+  --line: #232732;
+  --fg: #eaecf1;
+  --muted: #98a0ae;
+  --faint: #6c7486;
   --bull: #19e09a;
-  --bull-dim: rgba(25, 224, 154, 0.14);
+  --bull-dim: rgba(25, 224, 154, 0.11);
   --bear: #ff5d6c;
-  --bear-dim: rgba(255, 93, 108, 0.14);
+  --bear-dim: rgba(255, 93, 108, 0.11);
   --warn: #f5b13d;
   --accent: #19e09a;
   --bar-2: #7f8895;
@@ -43,7 +43,7 @@ html[data-theme="dark"] {
   --bar-4: #4e555f;
   --bar-5: #3d434c;
   --bar-6: #2f343b;
-  --bar-other: #2a2e35;
+  --bar-other: #262a33;
 }
 
 @theme inline {
@@ -62,7 +62,9 @@ html[data-theme="dark"] {
   --color-accent: var(--accent);
 
   --font-sans: var(--font-geist-sans), "PingFang SC", "Hiragino Sans GB",
-    "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+    "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-editorial: "Songti SC", "Noto Serif SC", "Source Han Serif SC",
+    "STSong", Georgia, "Times New Roman", serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", Menlo,
     monospace;
 }
@@ -75,8 +77,32 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-sans);
+  line-height: 1.65;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+}
+
+/* Editorial display face for headlines & thesis statements. */
+.font-editorial {
+  font-family: var(--font-editorial);
+}
+
+/* Clean typographic section heading with hairline rule. */
+.section-rule {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.section-rule::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
 }
 
 /* All numerals align in columns (probabilities, volumes, percentages). */
