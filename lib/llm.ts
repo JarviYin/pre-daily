@@ -65,13 +65,27 @@ export function analysisModelId(): string {
   return process.env.LLM_MODEL || "deepseek-v4-flash";
 }
 
-// V4 models default to thinking ENABLED, so both directions must be explicit.
-// The `thinking` body param is DeepSeek-V4-specific — never send it to other
-// providers (GLM/Kimi via LLM_BASE_URL) or to the legacy alias names.
+// V4 / GLM-4.5+ / Qwen3 models may default to thinking ENABLED; disable it
+// explicitly for structured JSON calls so thinking tokens don't exhaust max_tokens.
 export function thinkingParam(model: string, enabled: boolean): Record<string, unknown> {
-  return model.startsWith("deepseek-v4")
-    ? { thinking: { type: enabled ? "enabled" : "disabled" } }
-    : {};
+  const m = model.toLowerCase();
+  if (m.startsWith("deepseek-v4") || m.startsWith("glm-4.5") || m.startsWith("glm-4.7")) {
+    return { thinking: { type: enabled ? "enabled" : "disabled" } };
+  }
+  if (m.startsWith("qwen")) {
+    return { enable_thinking: enabled };
+  }
+  return {};
+}
+
+/** Strip optional markdown code fences some OpenAI-compat providers wrap JSON in. */
+function parseJsonPayload(raw: string): unknown {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  return JSON.parse(cleaned || "{}");
 }
 
 // A separate (optionally stronger) model for the daily cross-market summary.
@@ -226,7 +240,7 @@ export async function analyzeMarket(
   });
 
   const raw = res.choices[0]?.message?.content ?? "{}";
-  const analysis = AnalysisSchema.parse(JSON.parse(raw));
+  const analysis = AnalysisSchema.parse(parseJsonPayload(raw));
   const usage: Usage = {
     promptTokens: res.usage?.prompt_tokens ?? 0,
     completionTokens: res.usage?.completion_tokens ?? 0,
@@ -378,7 +392,7 @@ export async function summarizeDay(
 
   const raw = (res.choices[0]?.message?.content ?? "").trim();
   if (!raw) throw new Error("LLM returned an empty daily summary");
-  const result = SummarySchema.parse(JSON.parse(raw));
+  const result = SummarySchema.parse(parseJsonPayload(raw));
   const usage: Usage = {
     promptTokens: res.usage?.prompt_tokens ?? 0,
     completionTokens: res.usage?.completion_tokens ?? 0,
@@ -386,35 +400,60 @@ export async function summarizeDay(
   return { result, usage };
 }
 
+function isRetryableLlmError(err: unknown): boolean {
+  const status = (err as { status?: number } | null)?.status;
+  if (status === 429) return true;
+  if (typeof status === "number" && status >= 500) return true;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /rate.?limit|429|timeout|ETIMEDOUT|ECONNRESET|503|502/i.test(msg);
+}
+
 /** Run analyses with bounded concurrency to respect provider rate limits. */
 export async function analyzeAll(
   markets: AnalyzeInput[],
-  concurrency = 4,
+  concurrency = Number(process.env.LLM_CONCURRENCY ?? 3),
   macroCtx?: string | null
-): Promise<{ analyses: (MarketAnalysis | null)[]; usage: Usage }> {
+): Promise<{
+  analyses: (MarketAnalysis | null)[];
+  usage: Usage;
+  firstError?: string;
+}> {
+  const safeConcurrency = Math.max(1, Math.min(Number.isFinite(concurrency) ? concurrency : 3, 6));
   const analyses: (MarketAnalysis | null)[] = new Array(markets.length).fill(null);
   const usage: Usage = { promptTokens: 0, completionTokens: 0 };
+  let firstError: string | undefined;
   let cursor = 0;
 
   async function worker() {
     while (cursor < markets.length) {
       const i = cursor++;
-      try {
-        const { analysis, usage: u } = await analyzeMarket(markets[i], macroCtx);
-        analyses[i] = analysis;
-        usage.promptTokens += u.promptTokens;
-        usage.completionTokens += u.completionTokens;
-      } catch (err) {
-        console.error(`analyzeMarket[${i}] failed:`, err);
-        analyses[i] = null; // pipeline decides whether nulls are acceptable
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const { analysis, usage: u } = await analyzeMarket(markets[i], macroCtx);
+          analyses[i] = analysis;
+          usage.promptTokens += u.promptTokens;
+          usage.completionTokens += u.completionTokens;
+          break;
+        } catch (err) {
+          if (attempt === 0 && isRetryableLlmError(err)) {
+            await new Promise((r) => setTimeout(r, 2_000));
+            continue;
+          }
+          console.error(`analyzeMarket[${i}] failed:`, err);
+          if (!firstError) {
+            firstError = err instanceof Error ? err.message : String(err);
+          }
+          analyses[i] = null; // pipeline decides whether nulls are acceptable
+          break;
+        }
       }
     }
   }
 
   await Promise.all(
-    Array.from({ length: Math.min(concurrency, markets.length) }, worker)
+    Array.from({ length: Math.min(safeConcurrency, markets.length) }, worker)
   );
-  return { analyses, usage };
+  return { analyses, usage, firstError };
 }
 
 // ── 昨日判断复盘 ──────────────────────────────────────────────────
@@ -491,7 +530,7 @@ export async function recapDay(input: RecapInput): Promise<{
 
   const raw = (res.choices[0]?.message?.content ?? "").trim();
   if (!raw) throw new Error("LLM returned an empty recap");
-  const result = RecapSchema.parse(JSON.parse(raw));
+  const result = RecapSchema.parse(parseJsonPayload(raw));
   const usage: Usage = {
     promptTokens: res.usage?.prompt_tokens ?? 0,
     completionTokens: res.usage?.completion_tokens ?? 0,

@@ -71,7 +71,14 @@ export function curate(tags: string[], title: string): CurationVerdict {
   }
 
   // 2) Recurring price-ladder / vanity-count by phrase match.
+  //    Exempt scheduled central-bank policy decisions (Polymarket tags monthly
+  //    "Fed Decision in December?" / "BOJ Decision" with `recurring`, yet these
+  //    are high-value macro world events, not daily price-ladder churn).
+  const isCentralBankPolicy =
+    /\b(?:fed|fomc|ecb|boj|bank of japan|bank of england|central bank)\b/i.test(title) &&
+    /\b(?:decision|rate|rates|cut|hike|meeting|bps)\b/i.test(title);
   for (const p of CHURN_PHRASES) {
+    if (p === "recurring" && isCentralBankPolicy) continue;
     if (tagStr.includes(p)) return { keep: false, reason: `mechanical tag:${p}` };
   }
 

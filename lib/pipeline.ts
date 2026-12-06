@@ -95,9 +95,9 @@ export async function generateIssue(date: string): Promise<DailyIssue> {
   });
 
   // 2. Real per-market analysis (bounded concurrency, with macro + cross-venue context).
-  const { analyses, usage: analyzeUsage } = await analyzeAll(
+  const { analyses, usage: analyzeUsage, firstError } = await analyzeAll(
     raw.map(toAnalyzeInput),
-    4,
+    undefined,
     macroCtx
   );
 
@@ -134,8 +134,9 @@ export async function generateIssue(date: string): Promise<DailyIssue> {
   });
 
   if (kept.length < MIN_MARKETS) {
+    const cause = firstError ? ` — cause: ${firstError.slice(0, 140)}` : "";
     throw new PipelineError(
-      `Only ${kept.length} markets got valid analysis (min ${MIN_MARKETS}); aborting publish.`
+      `Only ${kept.length} markets got valid analysis (min ${MIN_MARKETS}); aborting publish.${cause}`
     );
   }
 
