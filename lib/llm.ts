@@ -78,6 +78,40 @@ export function thinkingParam(model: string, enabled: boolean): Record<string, u
   return {};
 }
 
+function isRetryableLlmError(err: unknown): boolean {
+  const status = (err as { status?: number } | null)?.status;
+  if (status === 429) return true;
+  if (typeof status === "number" && status >= 500) return true;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /rate.?limit|429|timeout|ETIMEDOUT|ECONNRESET|503|502/i.test(msg);
+}
+
+/**
+ * Retry transient 429 / 5xx LLM responses with backoff (free-tier RPM windows
+ * reset within ~15–60s; never retries 401/402/400). Exported for lib/news.ts.
+ */
+export async function withLlmRetry<T>(
+  label: string,
+  fn: () => Promise<T>,
+  delaysMs: readonly number[] = [8_000, 16_000, 28_000]
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= delaysMs.length; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < delaysMs.length && isRetryableLlmError(err)) {
+        const wait = delaysMs[attempt];
+        console.warn(`[llm] ${label} hit retryable error (attempt ${attempt + 1}), waiting ${wait}ms...`);
+        await new Promise((r) => setTimeout(r, wait));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
 /** Strip optional markdown code fences some OpenAI-compat providers wrap JSON in. */
 function parseJsonPayload(raw: string): unknown {
   const cleaned = raw
@@ -226,18 +260,20 @@ export async function analyzeMarket(
     "}";
 
   const model = analysisModelId();
-  const res = await client().chat.completions.create({
-    model,
-    messages: [
-      { role: "system", content: SYS_ANALYZE },
-      { role: "user", content: prompt },
-    ],
-    response_format: { type: "json_object" },
-    temperature: 0.4,
-    max_tokens: 900,
-    // Explicitly OFF: V4 defaults to thinking mode, overkill for these calls.
-    ...thinkingParam(model, false),
-  });
+  const res = await withLlmRetry(`analyze(${m.title.slice(0, 24)})`, () =>
+    client().chat.completions.create({
+      model,
+      messages: [
+        { role: "system", content: SYS_ANALYZE },
+        { role: "user", content: prompt },
+      ],
+      response_format: { type: "json_object" },
+      temperature: 0.4,
+      max_tokens: 900,
+      // Explicitly OFF: V4/GLM/Qwen may default to thinking mode.
+      ...thinkingParam(model, false),
+    })
+  );
 
   const raw = res.choices[0]?.message?.content ?? "{}";
   const analysis = AnalysisSchema.parse(parseJsonPayload(raw));
@@ -376,19 +412,21 @@ export async function summarizeDay(
     "}";
 
   const model = summaryModelId();
-  const res = await summaryClient().chat.completions.create({
-    model,
-    messages: [
-      { role: "system", content: sysSummary(hasSnap, hasCal) },
-      { role: "user", content: prompt },
-    ],
-    response_format: { type: "json_object" },
-    temperature: 0.5, // no-op in thinking mode; kept for non-DeepSeek overrides
-    // Thinking burns the shared max_tokens budget (reasoning_content + content).
-    // At 8k cap we saw ~40% failures: empty content or truncated JSON (finish_reason=length).
-    max_tokens: 8000,
-    ...thinkingParam(model, false),
-  });
+  const res = await withLlmRetry("summarizeDay", () =>
+    summaryClient().chat.completions.create({
+      model,
+      messages: [
+        { role: "system", content: sysSummary(hasSnap, hasCal) },
+        { role: "user", content: prompt },
+      ],
+      response_format: { type: "json_object" },
+      temperature: 0.5, // no-op in thinking mode; kept for non-DeepSeek overrides
+      // Thinking burns the shared max_tokens budget (reasoning_content + content).
+      // At 8k cap we saw ~40% failures: empty content or truncated JSON (finish_reason=length).
+      max_tokens: 8000,
+      ...thinkingParam(model, false),
+    })
+  );
 
   const raw = (res.choices[0]?.message?.content ?? "").trim();
   if (!raw) throw new Error("LLM returned an empty daily summary");
@@ -400,25 +438,17 @@ export async function summarizeDay(
   return { result, usage };
 }
 
-function isRetryableLlmError(err: unknown): boolean {
-  const status = (err as { status?: number } | null)?.status;
-  if (status === 429) return true;
-  if (typeof status === "number" && status >= 500) return true;
-  const msg = err instanceof Error ? err.message : String(err);
-  return /rate.?limit|429|timeout|ETIMEDOUT|ECONNRESET|503|502/i.test(msg);
-}
-
-/** Run analyses with bounded concurrency to respect provider rate limits. */
+/** Run analyses with bounded concurrency & gentle pacing to respect RPM limits. */
 export async function analyzeAll(
   markets: AnalyzeInput[],
-  concurrency = Number(process.env.LLM_CONCURRENCY ?? 3),
+  concurrency = Number(process.env.LLM_CONCURRENCY ?? 2),
   macroCtx?: string | null
 ): Promise<{
   analyses: (MarketAnalysis | null)[];
   usage: Usage;
   firstError?: string;
 }> {
-  const safeConcurrency = Math.max(1, Math.min(Number.isFinite(concurrency) ? concurrency : 3, 6));
+  const safeConcurrency = Math.max(1, Math.min(Number.isFinite(concurrency) ? concurrency : 2, 6));
   const analyses: (MarketAnalysis | null)[] = new Array(markets.length).fill(null);
   const usage: Usage = { promptTokens: 0, completionTokens: 0 };
   let firstError: string | undefined;
@@ -427,25 +457,21 @@ export async function analyzeAll(
   async function worker() {
     while (cursor < markets.length) {
       const i = cursor++;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const { analysis, usage: u } = await analyzeMarket(markets[i], macroCtx);
-          analyses[i] = analysis;
-          usage.promptTokens += u.promptTokens;
-          usage.completionTokens += u.completionTokens;
-          break;
-        } catch (err) {
-          if (attempt === 0 && isRetryableLlmError(err)) {
-            await new Promise((r) => setTimeout(r, 2_000));
-            continue;
-          }
-          console.error(`analyzeMarket[${i}] failed:`, err);
-          if (!firstError) {
-            firstError = err instanceof Error ? err.message : String(err);
-          }
-          analyses[i] = null; // pipeline decides whether nulls are acceptable
-          break;
+      try {
+        const { analysis, usage: u } = await analyzeMarket(markets[i], macroCtx);
+        analyses[i] = analysis;
+        usage.promptTokens += u.promptTokens;
+        usage.completionTokens += u.completionTokens;
+      } catch (err) {
+        console.error(`analyzeMarket[${i}] failed:`, err);
+        if (!firstError) {
+          firstError = err instanceof Error ? err.message : String(err);
         }
+        analyses[i] = null; // pipeline decides whether nulls are acceptable
+      }
+      // Small pacing pause prevents bursting free-tier RPM caps across 10+ calls.
+      if (cursor < markets.length) {
+        await new Promise((r) => setTimeout(r, 1_200));
       }
     }
   }
@@ -519,14 +545,16 @@ export async function recapDay(input: RecapInput): Promise<{
     "}";
 
   const model = summaryModelId();
-  const res = await summaryClient().chat.completions.create({
-    model,
-    messages: [{ role: "system", content: SYS_RECAP }, { role: "user", content: prompt }],
-    response_format: { type: "json_object" },
-    temperature: 0.3,
-    max_tokens: 3000,
-    ...thinkingParam(model, false),
-  });
+  const res = await withLlmRetry("recapDay", () =>
+    summaryClient().chat.completions.create({
+      model,
+      messages: [{ role: "system", content: SYS_RECAP }, { role: "user", content: prompt }],
+      response_format: { type: "json_object" },
+      temperature: 0.3,
+      max_tokens: 3000,
+      ...thinkingParam(model, false),
+    })
+  );
 
   const raw = (res.choices[0]?.message?.content ?? "").trim();
   if (!raw) throw new Error("LLM returned an empty recap");

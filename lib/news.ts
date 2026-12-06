@@ -9,7 +9,7 @@
 //  • slug 必须原样来自当日市场，模型编造的 slug 直接丢弃该条；
 //  • 数字快照（概率/量/流动性）由本模块从市场行注入，非模型产出；
 //  • 有效条目 < 3 视为生成失败（调用方降级为无新闻版，绝不硬凑）。
-import { client, analysisModelId, estimateCost, thinkingParam, type Usage } from "./llm";
+import { client, analysisModelId, estimateCost, thinkingParam, withLlmRetry, type Usage } from "./llm";
 import { CATEGORY_META } from "./categories";
 import { parseNewsItems } from "./news-validation";
 import type { DailyIssue, NewsBriefing, NewsItem } from "./types";
@@ -57,23 +57,25 @@ function buildPrompt(issue: DailyIssue): string {
  */
 export async function generateNewsBriefing(issue: DailyIssue): Promise<NewsBriefing> {
   const model = analysisModelId();
-  const res = await client().chat.completions.create({
-    model,
-    messages: [
-      {
-        role: "system",
-        content:
-          "你是《预测市场中文早报》新闻版主编。基于 Polymarket 真实市场数据，把「市场在定价什么」改写成面向大众读者的重大新闻摘要——不是交易信号，而是新闻：今天世界上发生了什么值得知道的事、市场如何反应、为什么重要。" +
-          "纪律：①标题必须含具体数字/事实；②story 只基于给定数据，绝不编造数据外的催化事件；③significance 写对世界/读者的含义；④confidence 给可信度注记；⑤全部用简体中文，输出严格 JSON。",
-      },
-      { role: "user", content: buildPrompt(issue) },
-    ],
-    response_format: { type: "json_object" },
-    temperature: 0.4,
-    max_tokens: 4000,
-    // V4 thinking shares max_tokens with content; at 4k we saw empty JSON (finish_reason=length).
-    ...thinkingParam(model, false),
-  });
+  const res = await withLlmRetry("newsBriefing", () =>
+    client().chat.completions.create({
+      model,
+      messages: [
+        {
+          role: "system",
+          content:
+            "你是《预测市场中文早报》新闻版主编。基于 Polymarket 真实市场数据，把「市场在定价什么」改写成面向大众读者的重大新闻摘要——不是交易信号，而是新闻：今天世界上发生了什么值得知道的事、市场如何反应、为什么重要。" +
+            "纪律：①标题必须含具体数字/事实；②story 只基于给定数据，绝不编造数据外的催化事件；③significance 写对世界/读者的含义；④confidence 给可信度注记；⑤全部用简体中文，输出严格 JSON。",
+        },
+        { role: "user", content: buildPrompt(issue) },
+      ],
+      response_format: { type: "json_object" },
+      temperature: 0.4,
+      max_tokens: 4000,
+      // V4 thinking shares max_tokens with content; at 4k we saw empty JSON (finish_reason=length).
+      ...thinkingParam(model, false),
+    })
+  );
 
   const usage: Usage = {
     promptTokens: res.usage?.prompt_tokens ?? 0,
