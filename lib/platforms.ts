@@ -7,7 +7,18 @@ import {
   type NormalizedKalshiContract,
 } from "./kalshi";
 import { fetchManifoldFinanceMarkets, type NormalizedManifoldMarket } from "./manifold";
-import type { Category, DailyIssue, DailyMarket, Outcome } from "./types";
+import type {
+  Category,
+  DailyIssue,
+  DailyMarket,
+  NewsAssetScope,
+  NewsRelevance,
+  Outcome,
+  PlatformQuote,
+  PredictionPlatform,
+} from "./types";
+
+export type { NewsAssetScope, NewsRelevance, PlatformQuote, PredictionPlatform };
 
 // ─────────────────────────────────────────────────────────────
 // Multi-Platform Prediction Market Pool (Polymarket + Kalshi + Manifold)
@@ -23,27 +34,6 @@ import type { Category, DailyIssue, DailyMarket, Outcome } from "./types";
 //  • `crossPlatformSpreadPt` is ONLY computed when matched quotes price the
 //    EXACT SAME aligned outcome polarity, horizon, and numeric threshold.
 // ─────────────────────────────────────────────────────────────
-
-// Locked shared contract (mirrored verbatim in lib/types.ts by news-eng).
-export type PredictionPlatform = "polymarket" | "kalshi" | "manifold";
-export type NewsRelevance = "direct" | "indirect";
-export type NewsAssetScope = "us_equities" | "crypto" | "both";
-
-export interface PlatformQuote {
-  platform: PredictionPlatform;
-  platformLabel: string; // "Polymarket" | "Kalshi" | "Manifold (MANA)"
-  marketId: string;
-  title: string;
-  option: string;
-  probability: number; // 0..1
-  move24h?: number | null; // -1..1
-  volume24hr?: number | null; // USD for real-money; null if unavailable (NEVER fake 0 or label MANA as USD)
-  liquidity?: number | null; // USD liquidity (Polymarket); null on Kalshi/Manifold
-  openInterest?: number | null; // USD open interest (Kalshi); null otherwise
-  isPlayMoney?: boolean; // true for Manifold (MANA)
-  bettorCount?: number | null; // Manifold uniqueBettorCount
-  url: string; // verified https:// canonical clickable URL
-}
 
 export interface NormalizedPlatformMarket {
   slug: string;

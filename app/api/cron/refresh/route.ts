@@ -66,16 +66,18 @@ export async function GET(req: Request) {
     const nopush = new URL(req.url).searchParams.get("nopush") === "1";
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.pre-daily.com";
 
-    // 新闻版 — best-effort：复用当日刊数据，一次 LLM 调用；失败只影响新闻版
-    // （告警 + /news 保持旧内容），绝不影响主刊落库。
+    // 新闻版 v2 — best-effort：内部拉取多平台（Polymarket/Kalshi/Manifold）美股与加密候选池，
+    // 单次 LLM 调用精选 ≤5 条；失败只影响新闻版（告警 + /news 保持旧内容），绝不影响主刊落库。
     let newsSent = false;
     try {
       const news = await generateNewsBriefing(issue);
       await setIssueNews(issue.date, news);
       revalidatePath("/news");
       revalidatePath(`/news/${issue.date}`);
+      const newsPlatforms = news.platforms?.length ? news.platforms.join(",") : "polymarket";
       console.log(
-        `[cron] news briefing ${date}: ${news.items.length} items, $${news.costUsd.toFixed(4)}`
+        `[cron] news briefing ${date}: v${news.schemaVersion ?? 1}, ${news.items.length} items, ` +
+          `platforms=[${newsPlatforms}], $${news.costUsd.toFixed(4)}`
       );
       if (nopush) {
         console.log("[cron] news push: skipped (nopush flag)");

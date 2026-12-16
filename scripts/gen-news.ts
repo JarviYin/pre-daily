@@ -13,11 +13,17 @@ async function main() {
   const issue = date ? await getIssue(date) : await getLatestIssue();
   if (!issue) throw new Error(`no issue found for ${date ?? "latest"}`);
 
-  console.log(`Generating news briefing for ${issue.date} (${issue.markets.length} markets) …`);
+  console.log(
+    `Generating multi-platform news briefing for ${issue.date} (${issue.markets.length} issue markets) …`
+  );
   const news = await generateNewsBriefing(issue);
   await setIssueNews(issue.date, news);
+  const directCount = news.items.filter((it) => it.relevance === "direct").length;
+  const indirectCount = news.items.filter((it) => it.relevance === "indirect").length;
+  const platforms = news.platforms?.length ? news.platforms.join(",") : "polymarket";
   console.log(
-    `✓ news stored ${issue.date}: ${news.items.length} items, ` +
+    `✓ news stored ${issue.date}: v${news.schemaVersion ?? 1}, ${news.items.length} items ` +
+      `(direct=${directCount}, indirect=${indirectCount}), platforms=[${platforms}], ` +
       `lead="${news.items[0]?.title}", model=${news.modelId}, $${news.costUsd.toFixed(4)}`
   );
   process.exit(0);

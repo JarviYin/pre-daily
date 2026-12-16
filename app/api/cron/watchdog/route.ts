@@ -51,7 +51,7 @@ export async function GET(req: Request) {
       revalidatePath(`/market/${m.slug}`);
     }
 
-    // 补发推送：只推新闻版（与主 cron 一致，不再推信号版）。
+    // 补发推送：只推多平台美股/加密新闻版 v2（与主 cron 一致，不再推信号版）。
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.pre-daily.com";
     let newsPushed = false;
     try {
@@ -59,6 +59,11 @@ export async function GET(req: Request) {
       await setIssueNews(issue.date, news);
       revalidatePath("/news");
       revalidatePath(`/news/${issue.date}`);
+      const newsPlatforms = news.platforms?.length ? news.platforms.join(",") : "polymarket";
+      console.log(
+        `[watchdog] news briefing ${date}: v${news.schemaVersion ?? 1}, ${news.items.length} items, ` +
+          `platforms=[${newsPlatforms}], $${news.costUsd.toFixed(4)}`
+      );
       const newsPush = await sendNewsPush(news, siteUrl);
       newsPushed = newsPush.sent;
     } catch (err) {
