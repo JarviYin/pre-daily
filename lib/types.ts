@@ -170,10 +170,30 @@ export type DailyRecap = {
 };
 
 // ── 新闻版（news briefing）────────────────────────────────────────
-// 同一条市场管线的第二编辑角度：把「市场在定价什么」改写成面向大众的
-// 新闻叙述（头条 + 要闻）。LLM 只基于当日刊真实数据写作，slug 必须能
-// 回链到当日市场；快照字段（概率/量/流动性）由管线从市场行注入，
-// 非模型产出。整体可空 ⇒ 生成失败/旧刊无此列时页面优雅降级。
+// v2: 聚焦美股 & 加密交易视角，支持多预测市场平台（Polymarket / Kalshi / Manifold）
+// 交叉报价与传导路径分析，每日精选 1-5 条高信号快报。
+// 所有 v1 字段保持必填以兼容历史 Postgres JSONB 行与 /preview/news；
+// v2 新增字段均为可选，零数据库表迁移。
+
+export type PredictionPlatform = "polymarket" | "kalshi" | "manifold";
+export type NewsRelevance = "direct" | "indirect";
+export type NewsAssetScope = "us_equities" | "crypto" | "both";
+
+export interface PlatformQuote {
+  platform: PredictionPlatform;
+  platformLabel: string; // "Polymarket" | "Kalshi" | "Manifold (MANA)"
+  marketId: string;
+  title: string;
+  option: string;
+  probability: number; // 0..1
+  move24h?: number | null; // -1..1
+  volume24hr?: number | null; // USD for real-money; null if unavailable
+  liquidity?: number | null; // USD liquidity (Polymarket); null otherwise
+  openInterest?: number | null; // USD open interest (Kalshi); null otherwise
+  isPlayMoney?: boolean; // true for Manifold (MANA)
+  bettorCount?: number | null; // Manifold uniqueBettorCount
+  url: string; // verified https:// canonical clickable URL
+}
 
 export type NewsItem = {
   slug: string; // 当日刊市场 slug（校验后回链）
@@ -190,14 +210,28 @@ export type NewsItem = {
   story: string; // 发生了什么（事件叙述）
   significance: string; // 为什么重要
   confidence: string; // 可信度注记
+  // v2 可选字段（向后兼容历史行）
+  primaryPlatform?: PredictionPlatform;
+  hasDossier?: boolean;
+  relevance?: NewsRelevance;
+  assetScope?: NewsAssetScope;
+  affectedAssets?: string[];
+  transmission?: string;
+  tradingTakeaway?: string;
+  quotes?: PlatformQuote[];
+  crossPlatformSpreadPt?: number | null;
 };
 
 export type NewsBriefing = {
   date: string; // YYYY-MM-DD（对应刊期）
-  items: NewsItem[]; // [0] = 今日头条，其余按新闻价值排序
+  items: NewsItem[]; // [0] = 今日头条，其余按新闻价值排序（v2 硬上限 ≤5）
   modelId: string;
   generatedAt: string; // ISO
   costUsd: number;
+  // v2 可选字段（向后兼容历史行）
+  schemaVersion?: 2;
+  platforms?: PredictionPlatform[];
+  marketDeskLead?: string;
 };
 
 // One published daily edition (maps to daily_issues row + its items).

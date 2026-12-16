@@ -6,6 +6,29 @@ config();
 import { getIssue } from "../lib/db/queries";
 import { todayShanghai } from "../lib/date";
 
+const ALLOWED_PLATFORM_HOSTS = new Set([
+  "polymarket.com",
+  "www.polymarket.com",
+  "kalshi.com",
+  "www.kalshi.com",
+  "manifold.markets",
+  "www.manifold.markets",
+]);
+
+function isAllowlistedPlatformUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return (
+      parsed.protocol === "https:" &&
+      ALLOWED_PLATFORM_HOSTS.has(parsed.hostname.toLowerCase()) &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
 let failures = 0;
 function check(name: string, ok: boolean, detail = "") {
   console.log(`${ok ? "✓ PASS" : "✗ FAIL"}  ${name}${detail ? ` — ${detail}` : ""}`);
@@ -175,16 +198,91 @@ async function main() {
     console.log("⚠ recap 缺失（无昨日刊或复盘失败）——不阻塞发布");
   }
 
-  // Gate 15: 新闻版 — 存在时：≥3 条、slug 全部回链当日市场、头条标题含数字
-  // （新闻版是 best-effort 增量，缺失只告警不失败——不阻塞主刊）。
+  // Gate 15: 新闻版 — 存在时：1 ≤ 条数 ≤ 5、slug 唯一、头条含数字、日期匹配；
+  // v2 校验 relevance/assetScope/indirect transmission/quotes/spread/hasDossier；
+  // v1 保留全部 slug 回链当日市场检查（缺失只告警不失败——不阻塞主刊）。
   const nw = issue.news;
   if (nw) {
-    check("news items ≥3", nw.items.length >= 3, `${nw.items.length}`);
-    const marketSlugs = new Set(issue.markets.map((m) => m.slug));
-    const dangling = nw.items.filter((it) => !marketSlugs.has(it.slug));
-    check("news slugs link to real markets", dangling.length === 0, dangling.map((d) => d.slug).join("; "));
+    check("news items count in [1, 5]", nw.items.length >= 1 && nw.items.length <= 5, `${nw.items.length}`);
+    const distinctNewsSlugs = new Set(nw.items.map((it) => it.slug)).size;
+    check(
+      "news slugs pairwise distinct",
+      distinctNewsSlugs === nw.items.length,
+      `${distinctNewsSlugs}/${nw.items.length}`
+    );
     check("news headline cites a number", /\d/.test(nw.items[0]?.title ?? ""), nw.items[0]?.title.slice(0, 40));
     check("news date matches issue", nw.date === issue.date, nw.date);
+
+    const marketSlugs = new Set(issue.markets.map((m) => m.slug));
+    if (nw.schemaVersion === 2) {
+      const badRelevance = nw.items.filter(
+        (it) => it.relevance !== "direct" && it.relevance !== "indirect"
+      );
+      check(
+        "news v2 relevance valid (direct|indirect)",
+        badRelevance.length === 0,
+        badRelevance.map((d) => d.slug).join("; ")
+      );
+      const badScope = nw.items.filter(
+        (it) =>
+          it.assetScope !== "us_equities" &&
+          it.assetScope !== "crypto" &&
+          it.assetScope !== "both"
+      );
+      check(
+        "news v2 assetScope valid",
+        badScope.length === 0,
+        badScope.map((d) => d.slug).join("; ")
+      );
+      const missingTx = nw.items.filter(
+        (it) => it.relevance === "indirect" && !it.transmission?.trim()
+      );
+      check(
+        "news v2 indirect items have transmission",
+        missingTx.length === 0,
+        missingTx.map((d) => d.slug).join("; ")
+      );
+      const badQuotes = nw.items.filter(
+        (it) =>
+          !it.quotes ||
+          it.quotes.length < 1 ||
+          it.quotes.some(
+            (q) =>
+              !Number.isFinite(q.probability) ||
+              q.probability < 0 ||
+              q.probability > 1 ||
+              !isAllowlistedPlatformUrl(q.url)
+          )
+      );
+      check(
+        "news v2 quotes valid (prob in [0,1] & allowlisted https URL)",
+        badQuotes.length === 0,
+        badQuotes.map((d) => d.slug).join("; ")
+      );
+      const badNewsSpread = nw.items.filter(
+        (it) =>
+          it.crossPlatformSpreadPt != null &&
+          (!Number.isFinite(it.crossPlatformSpreadPt) ||
+            it.crossPlatformSpreadPt < 0 ||
+            it.crossPlatformSpreadPt > 100)
+      );
+      check(
+        "news v2 crossPlatformSpreadPt within [0, 100]",
+        badNewsSpread.length === 0,
+        badNewsSpread.map((d) => `${d.slug}=${d.crossPlatformSpreadPt}`).join("; ")
+      );
+      const danglingDossiers = nw.items.filter(
+        (it) => it.hasDossier === true && !marketSlugs.has(it.slug)
+      );
+      check(
+        "news v2 hasDossier slugs link to issue markets",
+        danglingDossiers.length === 0,
+        danglingDossiers.map((d) => d.slug).join("; ")
+      );
+    } else {
+      const dangling = nw.items.filter((it) => !marketSlugs.has(it.slug));
+      check("news slugs link to real markets", dangling.length === 0, dangling.map((d) => d.slug).join("; "));
+    }
   } else {
     console.log("⚠ news 缺失（生成失败或旧刊）——不阻塞发布");
   }
