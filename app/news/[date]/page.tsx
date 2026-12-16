@@ -28,8 +28,12 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
     const issue = await getIssue(date);
     const lead = issue?.news?.items[0];
     if (!issue?.news || !lead) return {};
-    const title = `${formatCnDate(date)} 新闻版 · ${lead.title.slice(0, 30)}`;
-    const desc = lead.story.slice(0, 110);
+    const prefix =
+      issue.news.schemaVersion === 2
+        ? `${formatCnDate(date)} 美股 & Crypto 交易快报`
+        : `${formatCnDate(date)} 预测市场快报`;
+    const title = `${prefix} · ${lead.title.slice(0, 30)}`;
+    const desc = (issue.news.marketDeskLead || lead.story).slice(0, 120);
     return {
       title,
       description: desc,
@@ -50,15 +54,25 @@ export default async function NewsDatePage({ params }: Params) {
   if (!issue?.news) notFound();
 
   const news = issue.news;
+  const visibleItems =
+    news.schemaVersion === 2 ? news.items.slice(0, 5) : news.items;
+  const dossierSlugs = visibleItems
+    .filter(
+      (it) =>
+        it.hasDossier === true ||
+        (it.hasDossier === undefined &&
+          (!it.primaryPlatform || it.primaryPlatform === "polymarket"))
+    )
+    .map((it) => it.slug);
   let prevDate: string | null = null;
   let nextDate: string | null = null;
   let marketHistories = new Map();
   try {
     const [dates, histories] = await Promise.all([
       listNewsDates(),
-      getMarketHistoriesBySlugs(news.items.map((it) => it.slug)).catch(
-        () => new Map()
-      ),
+      dossierSlugs.length > 0
+        ? getMarketHistoriesBySlugs(dossierSlugs).catch(() => new Map())
+        : Promise.resolve(new Map()),
     ]);
     marketHistories = histories;
     const idx = dates.indexOf(date);
@@ -75,6 +89,9 @@ export default async function NewsDatePage({ params }: Params) {
         items={news.items}
         generatedAt={formatTimestamp(news.generatedAt)}
         marketHistories={marketHistories}
+        schemaVersion={news.schemaVersion}
+        platforms={news.platforms}
+        marketDeskLead={news.marketDeskLead}
       />
       <div className="mx-auto -mt-6 w-full max-w-2xl px-4 pb-12 text-center text-[13px] sm:px-6">
         <div className="flex items-center justify-center gap-4">
@@ -84,7 +101,7 @@ export default async function NewsDatePage({ params }: Params) {
             </Link>
           )}
           <Link href="/news" className="text-muted transition-colors hover:text-bull">
-            最新新闻版
+            最新交易快报
           </Link>
           {nextDate && (
             <Link href={`/news/${nextDate}`} className="text-muted transition-colors hover:text-bull">
@@ -93,7 +110,7 @@ export default async function NewsDatePage({ params }: Params) {
           )}
         </div>
         <p className="mt-3 text-faint">
-          信号版视角（面向交易者）→{" "}
+          信号版完整市场清单 →{" "}
           <Link href={`/daily/${date}`} className="text-muted transition-colors hover:text-bull">
             {formatCnDate(date)} 早报
           </Link>
