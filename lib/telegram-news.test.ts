@@ -302,6 +302,95 @@ test("handles empty news items gracefully without throwing", () => {
   const empty = makeV2Briefing([]);
   const text = formatNewsPushText(empty, SITE_URL);
   assert.match(text, /共 0 条/);
+  assert.equal(text.includes("Polymarket"), false);
+  assert.equal(text.includes("Kalshi"), false);
+  assert.equal(text.includes("Manifold"), false);
   assert.match(text, /全文 → https:\/\/prediction-daily\.vercel\.app\/news\/2026-12-16/);
   assert.equal(text.length <= 4096, true);
+});
+
+test("derives header platforms strictly from kept items when slice(0,5) or 4096 budget drops trailing items", () => {
+  // Case 1: Manifold only exists on item #6 (dropped by slice(0, 5)), while briefing.platforms claims all 3.
+  const firstFivePolyOnly = Array.from({ length: 5 }, (_, i) =>
+    makeV2Item({
+      slug: `poly-${i + 1}`,
+      title: `Polymarket 条目 ${i + 1} 概率 ${60 + i}%`,
+      sourceUrl: `https://polymarket.com/event/poly-${i + 1}`,
+      quotes: [makeV2Item().quotes![0]],
+      crossPlatformSpreadPt: null,
+    }),
+  );
+  const sixthManifold = makeV2Item({
+    slug: "mf-6",
+    primaryPlatform: "manifold",
+    sourceUrl: "https://manifold.markets/user/mf-6",
+    quotes: [
+      {
+        platform: "manifold",
+        platformLabel: "Manifold (MANA)",
+        marketId: "mf-6",
+        title: "Sixth",
+        option: "Yes",
+        probability: 0.55,
+        isPlayMoney: true,
+        bettorCount: 88,
+        url: "https://manifold.markets/user/mf-6",
+      },
+    ],
+    crossPlatformSpreadPt: null,
+  });
+
+  const slicedText = formatNewsPushText(
+    makeV2Briefing([...firstFivePolyOnly, sixthManifold], {
+      platforms: ["polymarket", "kalshi", "manifold"],
+    }),
+    SITE_URL,
+  );
+  const slicedHeader = slicedText.split("\n").slice(0, 2).join("\n");
+  assert.match(slicedHeader, /共 5 条 · Polymarket$/);
+  assert.equal(slicedHeader.includes("Kalshi"), false);
+  assert.equal(slicedHeader.includes("Manifold"), false);
+
+  // Case 2: 4096-char budget drops item #4 (the only Manifold item).
+  const hugePolyItems = Array.from({ length: 3 }, (_, i) =>
+    makeV2Item({
+      slug: `huge-p-${i + 1}`,
+      sourceUrl: `https://polymarket.com/event/p-${i + 1}-${"x".repeat(1200)}`,
+      title: `长链 Polymarket ${i + 1} 概率 75%`,
+      quotes: [makeV2Item().quotes![0]],
+      crossPlatformSpreadPt: null,
+    }),
+  );
+  const droppedTrailingManifold = makeV2Item({
+    slug: "huge-mf-4",
+    primaryPlatform: "manifold",
+    sourceUrl: `https://manifold.markets/user/m-${"y".repeat(1200)}`,
+    title: "被预算裁剪的 Manifold 概率 51%",
+    quotes: [
+      {
+        platform: "manifold",
+        platformLabel: "Manifold (MANA)",
+        marketId: "mf-drop",
+        title: "Dropped",
+        option: "Yes",
+        probability: 0.51,
+        isPlayMoney: true,
+        bettorCount: 90,
+        url: "https://manifold.markets/user/m-drop",
+      },
+    ],
+    crossPlatformSpreadPt: null,
+  });
+
+  const budgetText = formatNewsPushText(
+    makeV2Briefing([...hugePolyItems, droppedTrailingManifold], {
+      platforms: ["polymarket", "manifold"],
+    }),
+    SITE_URL,
+  );
+  assert.equal(budgetText.length <= 4096, true);
+  assert.equal(budgetText.includes("被预算裁剪的 Manifold"), false);
+  const budgetHeader = budgetText.split("\n").slice(0, 2).join("\n");
+  assert.equal(budgetHeader.includes("Manifold"), false);
+  assert.match(budgetHeader, /Polymarket$/);
 });

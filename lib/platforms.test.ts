@@ -372,6 +372,39 @@ test("Cross-platform matching enforces strict same-option polarity, threshold, a
     0
   );
 
+  // 3b) CRITICAL adversarial polarity regressions:
+  //     - "No recession in 2027?" vs "Recession in 2027?" -> MUST BE 0!
+  //     - "Will BTC < $40k in 2026?" vs "Will BTC > $40k in 2026?" -> MUST BE 0!
+  //     - OpenAI IPO "<$1T" vs ">$1T" -> MUST BE 0!
+  //     - Fed "No change" vs "Fed maintains rate" MUST STILL MATCH (>= 0.45)!
+  assert.equal(
+    computeCrossPlatformMatchScore(
+      { title: "No recession in 2027?", option: "Yes", isBinary: true },
+      { title: "Recession in 2027?", option: "Yes", isBinary: true }
+    ),
+    0
+  );
+  assert.equal(
+    computeCrossPlatformMatchScore(
+      { title: "Will BTC < $40k in 2026?", option: "Yes", isBinary: true },
+      { title: "Will BTC > $40k in 2026?", option: "Yes", isBinary: true }
+    ),
+    0
+  );
+  assert.equal(
+    computeCrossPlatformMatchScore(
+      { title: "What will OpenAI's IPO valuation be?", option: "<$1T", isBinary: false },
+      { title: "What will OpenAI's IPO valuation be?", option: ">$1T", isBinary: false }
+    ),
+    0
+  );
+  assert.ok(
+    computeCrossPlatformMatchScore(
+      { title: "Fed Decision in April?", option: "No change", isBinary: false },
+      { title: "Fed decision in Apr 2027?", option: "Fed maintains rate", isBinary: false }
+    ) >= 0.45
+  );
+
   // 4) End-to-end matchCrossPlatformQuotes test:
   //    - Poly Fed (25 bps increase 76.5%) pairs with Kalshi Hike 25bps (78.5%), NOT Maintains (20.5%)
   //    - Poly Binary Recession ("No" 72% / "Yes" 28%) aligns to "Yes" against Kalshi Yes (27.5%) -> spread 0.5pt, NOT 44.5pt!

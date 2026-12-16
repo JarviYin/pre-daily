@@ -361,20 +361,28 @@ function formatItemQuotes(item: NewsItem, includeMetrics: boolean): string {
   return `📊 ${parts.join("｜")}`;
 }
 
-function activePlatformLabels(news: NewsBriefing, items: readonly NewsItem[]): string[] {
+const PLATFORM_HEADER_ORDER: readonly PredictionPlatform[] = [
+  "polymarket",
+  "kalshi",
+  "manifold",
+];
+
+function activePlatformLabels(items: readonly NewsItem[]): string[] {
+  if (items.length === 0) return [];
   const seen = new Set<PredictionPlatform>();
   const add = (p: PredictionPlatform | undefined) => {
     if (p && p in PLATFORM_HEADER_LABELS) seen.add(p);
   };
-  for (const p of news.platforms ?? []) add(p);
-  if (seen.size === 0) {
-    for (const item of items) {
-      for (const q of item.quotes ?? []) add(q.platform);
+  for (const item of items) {
+    if (item.quotes && item.quotes.length > 0) {
+      for (const q of item.quotes) add(q.platform);
+    } else {
       add(item.primaryPlatform);
     }
   }
+  // Legacy v1 items carry neither `quotes` nor `primaryPlatform`.
   if (seen.size === 0) return ["Polymarket"];
-  return Array.from(seen).map((p) => PLATFORM_HEADER_LABELS[p]);
+  return PLATFORM_HEADER_ORDER.filter((p) => seen.has(p)).map((p) => PLATFORM_HEADER_LABELS[p]);
 }
 
 function formatNewsItemBlock(
@@ -436,11 +444,9 @@ function buildNewsHeader(
   items: readonly NewsItem[],
   profile: NewsRenderProfile
 ): string {
-  const platforms = activePlatformLabels(news, items).join(" · ");
-  const lines = [
-    "📰 Prediction Daily · 美股 & 加密快报",
-    `${formatCnDate(news.date)} · 共 ${items.length} 条 · ${platforms}`,
-  ];
+  const platformList = activePlatformLabels(items);
+  const metaLine = `${formatCnDate(news.date)} · 共 ${items.length} 条${platformList.length ? ` · ${platformList.join(" · ")}` : ""}`;
+  const lines = ["📰 Prediction Daily · 美股 & 加密快报", metaLine];
   if (profile.includeLead) {
     const lead = clipCodePoints(news.marketDeskLead, profile.leadMaxCp);
     if (lead) lines.push(`🎯 ${lead}`);

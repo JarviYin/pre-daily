@@ -113,7 +113,7 @@ const MONTHS: Record<string, string> = {
   dec: "12", december: "12",
 };
 
-const NEGATION_TOKENS = new Set(["not", "never", "without", "fail", "fails"]);
+const NEGATION_TOKENS = new Set(["not", "no", "never", "without", "fail", "fails"]);
 
 const ABOVE_TOKENS = new Set(["above", "over", "exceed", "exceeds", "high", "higher", "surpass"]);
 const BELOW_TOKENS = new Set(["below", "under", "low", "lower", "drop", "drops", "fall", "falls", "dip", "dips"]);
@@ -144,6 +144,9 @@ function canonicalizeForMatch(s: string): string {
     // Normalize bps phrasing: ">25bps" / "50+ bps" -> "gt25 bps", "25bps" -> "25 bps"
     .replace(/(?:>\s*25|50\s*\+)\s*bps/g, " gt25 bps ")
     .replace(/\b(\d+)\s*bps\b/g, " $1 bps ")
+    // Normalize inequality symbols AFTER gt25 bps so "<$1T" vs ">$1T" and "BTC < $40k" vs "BTC > $40k" preserve polarity.
+    .replace(/(?:>=|≥|>)/g, " above ")
+    .replace(/(?:<=|≤|<)/g, " below ")
     // Normalize Fed rate actions BEFORE negation check so "No change" is "hold", not negated.
     .replace(/\b(?:no change|fed maintains rate|maintains rate|maintains|unchanged|pause)\b/g, " hold ")
     .replace(/\b(?:increase|increases|raise|raises|hike|hikes)\b/g, " hike ")
