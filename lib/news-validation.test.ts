@@ -39,7 +39,20 @@ test("filters malformed items, unknown slugs and duplicates before counting", ()
 });
 
 test("rejects malformed JSON and a missing or non-array items envelope", () => {
-  for (const raw of ["{", "{}", '{"items":{}}', '{"items":[]}']) {
+  for (const raw of ["{", "{}", '{"items":{}}', '{"items":[]}', "[]"]) {
     assert.throws(() => parseNewsItems(raw, slugs));
   }
+});
+
+test("accepts top-level JSON array and markdown-fenced JSON from OpenAI-compat providers", () => {
+  const valid = [item("a"), item("b"), item("c")];
+  assert.deepEqual(parseNewsItems(JSON.stringify(valid), slugs), valid);
+  assert.deepEqual(
+    parseNewsItems("```json\n" + JSON.stringify({ items: valid }) + "\n```", slugs),
+    valid,
+  );
+  assert.deepEqual(
+    parseNewsItems("```json\n" + JSON.stringify(valid) + "\n```", slugs),
+    valid,
+  );
 });

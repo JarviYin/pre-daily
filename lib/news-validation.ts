@@ -10,11 +10,24 @@ const NewsItemSchema = z.object({
   confidence: z.string().trim().min(2).max(80),
 });
 
-const NewsSchema = z.object({ items: z.array(z.unknown()).min(1) });
+// Gemini's OpenAI-compatible json_object mode maps to application/json and may
+// emit a top-level JSON array directly instead of `{ "items": [...] }`.
+const NewsEnvelopeSchema = z.union([
+  z.object({ items: z.array(z.unknown()).min(1) }).transform((v) => v.items),
+  z.array(z.unknown()).min(1),
+]);
+
+function stripJsonFence(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+}
 
 /** Keep the ranked, distinct items that pass validation and link to today's markets. */
 export function parseNewsItems(raw: string, marketSlugs: ReadonlySet<string>) {
-  const { items: candidates } = NewsSchema.parse(JSON.parse(raw));
+  const candidates = NewsEnvelopeSchema.parse(JSON.parse(stripJsonFence(raw)));
   const items: z.infer<typeof NewsItemSchema>[] = [];
   const seen = new Set<string>();
   for (const candidate of candidates) {
