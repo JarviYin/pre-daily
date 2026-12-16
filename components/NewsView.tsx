@@ -140,19 +140,44 @@ function buildQuoteMetrics(q: PlatformQuote): string[] {
 
 function collectActivePlatforms(
   platforms: PredictionPlatform[] | undefined,
-  items: NewsItem[]
+  renderedItems: NewsItem[]
 ): PredictionPlatform[] {
-  const seen = new Set<PredictionPlatform>();
-  const out: PredictionPlatform[] = [];
-  const add = (p?: PredictionPlatform) => {
-    if (!p || seen.has(p)) return;
-    seen.add(p);
-    out.push(p);
+  if (renderedItems.length === 0) return [];
+  const itemPlatforms = new Set<PredictionPlatform>();
+  const itemOrder: PredictionPlatform[] = [];
+  const recordItemPlatform = (p?: PredictionPlatform) => {
+    if (!p || itemPlatforms.has(p)) return;
+    itemPlatforms.add(p);
+    itemOrder.push(p);
   };
-  for (const p of platforms ?? []) add(p);
-  for (const item of items) {
-    for (const q of item.quotes ?? []) add(q.platform);
-    if (item.primaryPlatform) add(item.primaryPlatform);
+  for (const item of renderedItems) {
+    for (const q of item.quotes ?? []) recordItemPlatform(q.platform);
+    if (item.primaryPlatform) recordItemPlatform(item.primaryPlatform);
+  }
+  if (itemOrder.length > 0) {
+    const out: PredictionPlatform[] = [];
+    const seen = new Set<PredictionPlatform>();
+    for (const p of platforms ?? []) {
+      if (itemPlatforms.has(p) && !seen.has(p)) {
+        seen.add(p);
+        out.push(p);
+      }
+    }
+    for (const p of itemOrder) {
+      if (!seen.has(p)) {
+        seen.add(p);
+        out.push(p);
+      }
+    }
+    return out;
+  }
+  const out: PredictionPlatform[] = [];
+  const seen = new Set<PredictionPlatform>();
+  for (const p of platforms ?? []) {
+    if (!seen.has(p)) {
+      seen.add(p);
+      out.push(p);
+    }
   }
   return out;
 }

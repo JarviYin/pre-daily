@@ -11,7 +11,7 @@ export const dynamicParams = true;
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
-    title: "美股 & Crypto 交易快报 · 多平台预测市场新闻 - Prediction Daily",
+    title: "美股 & Crypto 交易快报 · 多平台预测市场新闻",
     description:
       "聚合多平台预测市场真实盘口定价，聚焦美股与 Crypto 直接相关及间接传导交易要闻，每日精选不超过 5 条，附跨平台分歧与传导路径。每日 8:00 更新。",
     alternates: { canonical: "/news" },
