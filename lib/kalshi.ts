@@ -20,12 +20,35 @@ import { curate } from "./curation";
 // ─────────────────────────────────────────────────────────────
 
 const KALSHI_HOSTS = [
-  "https://external-api.kalshi.com/trade-api/v2",
   "https://api.elections.kalshi.com/trade-api/v2",
+  "https://external-api.kalshi.com/trade-api/v2",
 ] as const;
 
 const FETCH_TIMEOUT_MS = 8_000;
 const MIN_KALSHI_VOLUME = 1_000; // ignore empty/stub contracts
+const SERIES_BATCH_SIZE = 3; // gentle concurrency to avoid Kalshi HTTP 429
+const SERIES_BATCH_DELAY_MS = 200;
+
+// Live-verified Kalshi finance / macro / crypto / equities series (2026-12-16).
+// General `/events?status=open` is unsorted and dominated by long-dated elections,
+// so targeted series queries are required to surface high-volume market pricing.
+export const KALSHI_FINANCE_SERIES = [
+  "KXFEDDECISION",
+  "KXFED",
+  "KXRATECUTCOUNT",
+  "KXCPI",
+  "KXCPIYOY",
+  "KXGDP",
+  "KXRECSSNBER",
+  "KXBTCMINY",
+  "KXBTCMAXY",
+  "KXETHMINY",
+  "KXETHMAXY",
+  "KXSOLMAXY",
+  "KXIPO",
+  "KXTSLA",
+  "KXAGICO",
+] as const;
 
 export type RawKalshiMarket = {
   ticker?: string;
@@ -37,12 +60,19 @@ export type RawKalshiMarket = {
   yes_bid?: number;
   yes_ask?: number;
   last_price?: number;
+  previous_price?: number;
   yes_bid_dollars?: string | number;
   yes_ask_dollars?: string | number;
   last_price_dollars?: string | number;
+  previous_price_dollars?: string | number;
   volume?: number | string;
+  volume_fp?: number | string;
   volume_24h?: number | string;
+  volume_24h_fp?: number | string;
   open_interest?: number | string;
+  open_interest_fp?: number | string;
+  close_time?: string;
+  expiration_time?: string;
 };
 
 export type RawKalshiEvent = {
@@ -57,12 +87,18 @@ export type RawKalshiEvent = {
 
 export type NormalizedKalshiContract = {
   eventTicker: string;
+  seriesTicker?: string;
+  category?: string;
   marketTicker: string;
   eventTitle: string;
   optionLabel: string;
   fullText: string;
   probability: number; // 0..1
-  volume: number;
+  move24h?: number | null; // signed probability delta (-1..1) from previous_price_dollars
+  volume: number; // total contracts/USD volume
+  volume24h?: number | null; // 24h contracts/USD volume
+  openInterest?: number | null; // open interest (contracts/USD)
+  endDate?: string | null; // ISO close/expiration timestamp
   url: string;
 };
 
@@ -83,15 +119,20 @@ const STOPWORDS = new Set([
 // High-signal domain entities: a valid cross-venue match MUST share at least
 // one specific anchor token so generic words ("rate", "market", "win") never
 // cause false-positive pairings.
-const ANCHOR_TOKENS = new Set([
-  "fed", "fomc", "powell", "cpi", "inflation", "gdp", "recession", "unemployment",
-  "payroll", "payrolls", "tariff", "tariffs", "boj", "ecb",
-  "bitcoin", "btc", "ethereum", "eth", "solana", "sol", "etf", "tether",
+export const ANCHOR_TOKENS = new Set([
+  "fed", "fomc", "powell", "warsh", "cpi", "pce", "inflation", "gdp", "recession",
+  "unemployment", "payroll", "payrolls", "nfp", "tariff", "tariffs", "boj", "ecb",
+  "yield", "treasury",
+  "bitcoin", "btc", "ethereum", "eth", "solana", "sol", "etf", "tether", "stablecoin",
+  "coinbase", "microstrategy", "clarity",
+  "spx", "sp500", "nasdaq", "ndx", "nvda", "nvidia", "tsla", "tesla", "aapl", "apple",
+  "msft", "microsoft", "meta", "amzn", "amazon", "googl", "google",
+  "oil", "crude", "opec", "gold",
   "trump", "vance", "newsom", "senate", "house", "congress", "shutdown", "supreme",
   "ukraine", "russia", "zelensky", "putin", "israel", "gaza", "iran", "taiwan",
-  "china", "ceasefire", "nato", "venezuela", "hormuz", "opec",
-  "openai", "gpt", "chatgpt", "anthropic", "claude", "gemini", "google",
-  "deepseek", "xai", "grok", "agi", "spacex", "tesla", "nvidia", "apple", "ipo",
+  "china", "ceasefire", "nato", "venezuela", "hormuz",
+  "openai", "gpt", "chatgpt", "anthropic", "claude", "gemini",
+  "deepseek", "xai", "grok", "agi", "spacex", "ipo",
 ]);
 
 const MONTHS: Record<string, string> = {
@@ -145,9 +186,27 @@ export function extractKalshiProbability(m: RawKalshiMarket): number | null {
   return null;
 }
 
+/** Extract deterministic 24h probability delta from Kalshi previous_price_dollars / previous_price. */
+export function extractKalshiMove24h(m: RawKalshiMarket, currentProb: number): number | null {
+  const prevD = toNum(m.previous_price_dollars);
+  const prevC = toNum(m.previous_price);
+  const prevProb =
+    prevD != null && prevD > 0 && prevD < 1
+      ? prevD
+      : prevC != null && prevC > 0 && prevC < 100
+        ? prevC / 100
+        : null;
+  if (prevProb == null) return null;
+  const delta = Number((currentProb - prevProb).toFixed(4));
+  return Math.abs(delta) >= 0.005 ? delta : null;
+}
+
 /** Normalize raw Kalshi events into comparable world-event contracts. */
 export function normalizeKalshiEvents(events: RawKalshiEvent[]): NormalizedKalshiContract[] {
+  const now = Date.now();
   const out: NormalizedKalshiContract[] = [];
+  const seenTickers = new Set<string>();
+
   for (const ev of events) {
     const evTicker = (ev.event_ticker ?? "").trim();
     const evTitle = (ev.title ?? "").trim();
@@ -161,11 +220,26 @@ export function normalizeKalshiEvents(events: RawKalshiEvent[]): NormalizedKalsh
     for (const m of markets) {
       if (m.status && m.status !== "open" && m.status !== "active") continue;
       const ticker = (m.ticker ?? "").trim();
-      if (!ticker) continue;
+      if (!ticker || seenTickers.has(ticker)) continue;
+
+      const endDate = (m.close_time ?? m.expiration_time ?? null) || null;
+      if (endDate) {
+        const endTs = Date.parse(endDate);
+        if (Number.isFinite(endTs) && endTs < now) continue;
+      }
+
       const prob = extractKalshiProbability(m);
       if (prob == null || prob <= 0.005 || prob >= 0.995) continue;
 
-      const vol = toNum(m.volume) ?? toNum(m.open_interest) ?? 0;
+      // Kalshi Trade API v2 migrated volume/OI to *_fp fixed-point string fields.
+      // Support *_fp first, with legacy numeric fallback so existing fixtures keep passing.
+      const volume24h = toNum(m.volume_24h_fp) ?? toNum(m.volume_24h);
+      const openInterest = toNum(m.open_interest_fp) ?? toNum(m.open_interest);
+      const vol =
+        toNum(m.volume_fp) ??
+        toNum(m.volume) ??
+        openInterest ??
+        0;
       if (vol < MIN_KALSHI_VOLUME) continue;
 
       const optionLabel = (
@@ -175,15 +249,22 @@ export function normalizeKalshiEvents(events: RawKalshiEvent[]): NormalizedKalsh
         "Yes"
       ).trim();
 
+      seenTickers.add(ticker);
       const seriesSlug = (ev.series_ticker || evTicker).toLowerCase();
       out.push({
         eventTicker: evTicker,
+        seriesTicker: ev.series_ticker?.trim() || undefined,
+        category: ev.category?.trim() || undefined,
         marketTicker: ticker,
         eventTitle: evTitle,
         optionLabel,
         fullText: `${evTitle} ${ev.sub_title ?? ""} ${optionLabel}`.trim(),
         probability: prob,
+        move24h: extractKalshiMove24h(m, prob),
         volume: vol,
+        volume24h,
+        openInterest,
+        endDate,
         url: `https://kalshi.com/markets/${encodeURIComponent(seriesSlug)}`,
       });
     }
@@ -191,10 +272,32 @@ export function normalizeKalshiEvents(events: RawKalshiEvent[]): NormalizedKalsh
   return out;
 }
 
-function tokenize(s: string): string[] {
+/**
+ * Canonicalize financial/rate phrasing so equivalent contracts across venues
+ * share tokens while preserving strict directional polarity.
+ */
+function canonicalizeText(s: string): string {
   return s
     .toLowerCase()
+    .replace(/['’]s\b/g, "")
     .replace(/['’]/g, "")
+    // Normalize S&P 500 variants
+    .replace(/\bs\s*&\s*p\s*500\b|\bs&p\b/g, " sp500 ")
+    // Normalize currency shorthand: $40,000.00 -> 40000, $40k -> 40000
+    .replace(/\$?\b(\d{1,3}(?:,\d{3})+)(?:\.0+)?\b/g, (_, num: string) => num.replace(/,/g, ""))
+    .replace(/\$?\b(\d+(?:\.\d+)?)k\b/g, (_, num: string) => String(Math.round(parseFloat(num) * 1000)))
+    // Normalize rate bps phrasing: "50+ bps" / ">25bps" / "25bps"
+    .replace(/(?:>\s*25|50\s*\+)\s*bps/g, " gt25 bps ")
+    .replace(/\b(\d+)\s*bps\b/g, " $1 bps ")
+    // Normalize central bank rate action synonyms BEFORE negation check so
+    // "No change" is recognized as "hold" rather than a negated question.
+    .replace(/\b(?:no change|fed maintains rate|maintains rate|maintains|unchanged|pause)\b/g, " hold ")
+    .replace(/\b(?:increase|increases|raise|raises|hike|hikes)\b/g, " hike ")
+    .replace(/\b(?:decrease|decreases|lower|lowers|cut|cuts)\b/g, " cut ");
+}
+
+function tokenize(s: string): string[] {
+  return canonicalizeText(s)
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 }
@@ -213,6 +316,18 @@ function extractMonths(tokens: string[]): Set<string> {
 
 function hasNegation(tokens: string[]): boolean {
   return tokens.some((t) => NEGATION_TOKENS.has(t));
+}
+
+function extractRateAction(tokens: string[]): "hike" | "cut" | "hold" | null {
+  const set = new Set(tokens);
+  const hasHike = set.has("hike");
+  const hasCut = set.has("cut");
+  const hasHold = set.has("hold");
+  const count = Number(hasHike) + Number(hasCut) + Number(hasHold);
+  if (count !== 1) return null;
+  if (hasHike) return "hike";
+  if (hasCut) return "cut";
+  return "hold";
 }
 
 function contentTokens(tokens: string[]): Set<string> {
@@ -248,6 +363,11 @@ function matchScore(
 
   // Never pair negated and affirmative framings.
   if (hasNegation(pRaw) !== hasNegation(kRaw)) return 0;
+
+  // Rate action polarity safety: never pair hike vs cut vs hold.
+  const pAction = extractRateAction(pRaw);
+  const kAction = extractRateAction(kRaw);
+  if ((pAction || kAction) && pAction !== kAction) return 0;
 
   // Date-horizon safety: if both specify years or months, they must overlap.
   const pYears = extractYears(pRaw);
@@ -387,25 +507,98 @@ async function fetchJsonWithTimeout(url: string): Promise<unknown> {
   }
 }
 
-/**
- * Fetch open world-event contracts from Kalshi's public unauthenticated API.
- * Strictly best-effort: tries primary then secondary host, returns [] on failure.
- */
-export async function getKalshiOpenContracts(limit = 120): Promise<NormalizedKalshiContract[]> {
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchEventsFromHosts(pathAndQuery: string): Promise<RawKalshiEvent[]> {
   let lastErr: unknown;
   for (const host of KALSHI_HOSTS) {
     try {
-      const url = `${host}/events?status=open&with_nested_markets=true&limit=${limit}`;
-      const data = (await fetchJsonWithTimeout(url)) as { events?: RawKalshiEvent[] };
-      if (Array.isArray(data?.events)) {
-        const contracts = normalizeKalshiEvents(data.events);
-        console.log(`[kalshi] fetched ${data.events.length} events → ${contracts.length} clean contracts`);
-        return contracts;
-      }
+      const data = (await fetchJsonWithTimeout(`${host}${pathAndQuery}`)) as {
+        events?: RawKalshiEvent[];
+      };
+      if (Array.isArray(data?.events)) return data.events;
     } catch (err) {
       lastErr = err;
     }
   }
-  console.warn("[kalshi] public feed unavailable (continuing without cross-venue data):", lastErr);
-  return [];
+  throw lastErr instanceof Error ? lastErr : new Error("Kalshi fetch failed");
+}
+
+function dedupeContracts(contracts: NormalizedKalshiContract[]): NormalizedKalshiContract[] {
+  const byTicker = new Map<string, NormalizedKalshiContract>();
+  for (const c of contracts) {
+    if (!byTicker.has(c.marketTicker)) byTicker.set(c.marketTicker, c);
+  }
+  return Array.from(byTicker.values());
+}
+
+/**
+ * Fetch open finance / macro / crypto / equities contracts from Kalshi's
+ * targeted series list with gentle batching to stay well under rate limits.
+ * Strictly best-effort: individual series errors degrade cleanly.
+ */
+export async function getKalshiFinanceContracts(
+  series: readonly string[] = KALSHI_FINANCE_SERIES
+): Promise<NormalizedKalshiContract[]> {
+  const rawEvents: RawKalshiEvent[] = [];
+  let succeededSeries = 0;
+
+  for (let i = 0; i < series.length; i += SERIES_BATCH_SIZE) {
+    const batch = series.slice(i, i + SERIES_BATCH_SIZE);
+    const settled = await Promise.allSettled(
+      batch.map((s) =>
+        fetchEventsFromHosts(
+          `/events?series_ticker=${encodeURIComponent(s)}&status=open&with_nested_markets=true&limit=20`
+        )
+      )
+    );
+    for (const r of settled) {
+      if (r.status === "fulfilled") {
+        succeededSeries++;
+        rawEvents.push(...r.value);
+      }
+    }
+    if (i + SERIES_BATCH_SIZE < series.length) {
+      await sleep(SERIES_BATCH_DELAY_MS);
+    }
+  }
+
+  const contracts = dedupeContracts(normalizeKalshiEvents(rawEvents));
+  console.log(
+    `[kalshi] finance series (${succeededSeries}/${series.length} ok): ${rawEvents.length} events → ${contracts.length} clean contracts`
+  );
+  return contracts;
+}
+
+/**
+ * Fetch open world-event contracts from Kalshi's public unauthenticated API.
+ * Pulls general open events in parallel with targeted finance/macro/crypto
+ * series, deduplicated by marketTicker. Strictly best-effort (never throws).
+ */
+export async function getKalshiOpenContracts(limit = 120): Promise<NormalizedKalshiContract[]> {
+  const [generalRes, financeRes] = await Promise.allSettled([
+    fetchEventsFromHosts(`/events?status=open&with_nested_markets=true&limit=${limit}`).then(
+      (events) => normalizeKalshiEvents(events)
+    ),
+    getKalshiFinanceContracts(),
+  ]);
+
+  const general = generalRes.status === "fulfilled" ? generalRes.value : [];
+  const finance = financeRes.status === "fulfilled" ? financeRes.value : [];
+
+  if (generalRes.status === "rejected" && financeRes.status === "rejected") {
+    console.warn(
+      "[kalshi] public feed unavailable (continuing without cross-venue data):",
+      generalRes.reason
+    );
+    return [];
+  }
+
+  const merged = dedupeContracts([...finance, ...general]);
+  console.log(
+    `[kalshi] merged open contracts: ${finance.length} finance + ${general.length} general → ${merged.length} unique`
+  );
+  return merged;
 }

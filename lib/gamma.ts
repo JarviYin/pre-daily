@@ -142,6 +142,7 @@ export type RawCuratedMarket = {
   role: EditionRole; // filled by selectEdition
   badges: Badge[]; // filled by selectEdition
   outcomes: Outcome[];
+  tags?: string[]; // raw Gamma tag slugs/labels (optional, used by downstream finance curation)
 };
 
 function toNum(v: unknown): number {
@@ -415,6 +416,7 @@ function eventToMarket(ev: RawEvent, now: number): RawCuratedMarket | null {
     role: "heat", // filled by selectEdition
     badges: [], // filled by selectEdition
     outcomes,
+    tags: tagStrings,
   };
 }
 
@@ -618,4 +620,55 @@ export async function getEditionMarkets(topN: number): Promise<RawCuratedMarket[
     .map((e) => eventToMarket(e, now))
     .filter((m): m is RawCuratedMarket => m !== null && m.title.length > 0);
   return selectEdition(parsed, topN);
+}
+
+const POLYMARKET_FINANCE_TAGS = ["finance", "crypto", "economy", "ai"] as const;
+
+/**
+ * Best-effort supplemental fetch of high-volume active Polymarket events across
+ * finance, crypto, economy, and AI tags (plus evergreen AI watchlist slugs).
+ * Used by the multi-platform news pool so US equities & crypto coverage is never
+ * starved when the main 10-market edition leans political/geopolitical.
+ */
+export async function fetchPolymarketFinanceEvents(options?: {
+  limitPerTag?: number;
+  minLiquidity?: number;
+}): Promise<RawCuratedMarket[]> {
+  const now = Date.now();
+  const limitPerTag = options?.limitPerTag ?? 40;
+  const minLiquidity = options?.minLiquidity ?? LIQ_FLOOR;
+
+  const [tagBatches, watchlistEvents] = await Promise.all([
+    Promise.all(
+      POLYMARKET_FINANCE_TAGS.map((tag) =>
+        fetchTopEvents(limitPerTag, tag).catch((err) => {
+          console.warn(`[gamma] finance pool tag=${tag} failed (continuing):`, err);
+          return [] as RawEvent[];
+        })
+      )
+    ),
+    fetchEventsBySlugs(AI_WATCHLIST_SLUGS).catch((err) => {
+      console.warn("[gamma] finance pool watchlist failed (continuing):", err);
+      return [] as RawEvent[];
+    }),
+  ]);
+
+  const seen = new Set<string>();
+  const merged: RawEvent[] = [];
+  for (const batch of [...tagBatches, watchlistEvents]) {
+    for (const ev of batch) {
+      const key = String(ev.slug ?? ev.id ?? "");
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      merged.push(ev);
+    }
+  }
+
+  return merged
+    .map((e) => eventToMarket(e, now))
+    .filter(
+      (m): m is RawCuratedMarket =>
+        m !== null && m.title.length > 0 && m.liquidity >= minLiquidity
+    )
+    .sort((a, b) => b.volume24hr - a.volume24hr);
 }
